@@ -117,13 +117,16 @@ public class DatabaseInitializer {
                     Long.class);
             if (bannerApiId != null) {
                 for (int actionId = 1; actionId <= 4; actionId++) {
-                    jdbcTemplate.update("INSERT IGNORE INTO permissions (action_id, api_id) VALUES (?, ?)", actionId,
-                            bannerApiId);
+
                     Long permId = jdbcTemplate.queryForObject(
-                            "SELECT permission_id FROM permissions WHERE action_id = ? AND api_id = ?", Long.class,
-                            actionId, bannerApiId);
+                            "SELECT permission_id FROM permissions WHERE action_id = ? AND api_id = ?",
+                            Long.class,
+                            actionId,
+                            bannerApiId);
+
                     if (permId != null) {
-                        jdbcTemplate.update("INSERT IGNORE INTO role_permission (role_id, permission_id) VALUES (1, ?)",
+                        jdbcTemplate.update(
+                                "INSERT IGNORE INTO role_permission (role_id, permission_id) VALUES (1, ?)",
                                 permId);
                     }
                 }
@@ -205,6 +208,7 @@ public class DatabaseInitializer {
                 created_by INTEGER UNSIGNED,
                 updated_at DATETIME(6),
                 updated_by INTEGER UNSIGNED,
+                CONSTRAINT uq_permission_action_api UNIQUE (action_id, api_id),
                 CONSTRAINT fk_perm_action FOREIGN KEY (action_id) REFERENCES actions(action_id) ON DELETE CASCADE,
                 CONSTRAINT fk_perm_api FOREIGN KEY (api_id) REFERENCES apis(api_id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -265,24 +269,25 @@ public class DatabaseInitializer {
                 CONSTRAINT fk_refresh_token_user FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-                            -- ============================================================
-                            -- 8. AUDIT LOGS
-                            -- ============================================================
-                            CREATE TABLE IF NOT EXISTS audit_logs (
-                                log_id INTEGER UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-                                user_id INTEGER UNSIGNED,
-                                entity_type VARCHAR(255) NOT NULL,
-                                entity_id INTEGER NOT NULL,
-                                action VARCHAR(255) NOT NULL,
-                                old_value TEXT,
-                                new_value TEXT,
-                                created_at DATETIME(6),
-                                status_code INTEGER NOT NULL,
-                                INDEX idx_audit_created_at (created_at DESC),
-                                INDEX idx_audit_entity (entity_type, entity_id, created_at DESC),
-                                INDEX idx_audit_user (user_id, created_at DESC),
-                                INDEX idx_audit_status (status_code, created_at DESC)
-                            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+            -- ============================================================
+            -- 8. AUDIT LOGS
+            -- ============================================================
+
+            CREATE TABLE IF NOT EXISTS audit_logs (
+                log_id INTEGER UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                user_id INTEGER UNSIGNED,
+                entity_type VARCHAR(255) NOT NULL,
+                entity_id INTEGER NOT NULL,
+                action VARCHAR(255) NOT NULL,
+                old_value TEXT,
+                new_value TEXT,
+                created_at DATETIME(6),
+                status_code INTEGER NOT NULL,
+                INDEX idx_audit_created_at (created_at DESC),
+                INDEX idx_audit_entity (entity_type, entity_id, created_at DESC),
+                INDEX idx_audit_user (user_id, created_at DESC),
+                INDEX idx_audit_status (status_code, created_at DESC)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 
             -- 9. MEDIA LIBRARY
