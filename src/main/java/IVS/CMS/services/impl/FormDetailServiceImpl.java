@@ -11,6 +11,8 @@ import IVS.CMS.services.FormDetailService;
 import IVS.CMS.services.GmailService;
 import com.google.api.services.gmail.model.Message;
 import jakarta.mail.internet.MimeMessage;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -18,6 +20,8 @@ import java.util.List;
 
 @Service
 public class FormDetailServiceImpl implements FormDetailService {
+
+    private static final Logger log = LoggerFactory.getLogger(FormDetailServiceImpl.class);
 
     private final FormDetailRepository formDetailRepository;
     private final GmailService gmailService;
@@ -107,7 +111,7 @@ public class FormDetailServiceImpl implements FormDetailService {
                 gmailThreadId = sentMessage.getThreadId();
             }
         } catch (Exception e) {
-            System.err.println("[Gmail Reply Error]: " + e.getMessage());
+            log.error("Failed to send Gmail reply for formDetailId={}: {}", id, e.getMessage(), e);
             throw new RuntimeException("Lỗi khi gửi email phản hồi qua Gmail API: " + e.getMessage(), e);
         }
 
@@ -194,7 +198,7 @@ public class FormDetailServiceImpl implements FormDetailService {
                 formDetailRepository.save(form);
             }
         } catch (Exception e) {
-            System.err.println("[Gmail Sync Error]: " + e.getMessage());
+            log.error("Failed to sync emails from Gmail: {}", e.getMessage(), e);
         }
     }
 }

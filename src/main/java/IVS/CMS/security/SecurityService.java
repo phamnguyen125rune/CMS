@@ -8,6 +8,8 @@ import java.util.Optional;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.Authentication;
@@ -29,6 +31,8 @@ import IVS.CMS.services.dto.response.ResLoginDTO;
 
 @Service
 public class SecurityService {
+
+    private static final Logger log = LoggerFactory.getLogger(SecurityService.class);
 
     public static final MacAlgorithm JWT_ALGORITHM = MacAlgorithm.HS512;
 
@@ -135,7 +139,7 @@ public class SecurityService {
             }
             return jwt;
         } catch (Exception e) {
-            System.out.println(">>> JWT error: " + e.getMessage());
+            log.warn("Refresh token validation failed: {}", e.getMessage());
             throw new BadCredentialsException("Refresh Token không hợp lệ hoặc đã hết hạn", e);
         }
     }

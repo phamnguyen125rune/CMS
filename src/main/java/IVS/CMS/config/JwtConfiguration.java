@@ -3,6 +3,8 @@ package IVS.CMS.config;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -21,6 +23,8 @@ import IVS.CMS.security.SecurityService;
 
 @Configuration
 public class JwtConfiguration {
+
+    private static final Logger log = LoggerFactory.getLogger(JwtConfiguration.class);
 
     @Value("${CMS.jwt.base64-secret}")
     private String jwtKey;
@@ -46,7 +50,7 @@ public class JwtConfiguration {
                 org.springframework.security.oauth2.jwt.Jwt jwt = jwtDecoder.decode(token);
                 return jwt;
             } catch (ExceptionInInitializerError e) {
-                System.out.println(">>> JWT error: " + e.getMessage());
+                log.warn("JWT decode error: {}", e.getMessage());
                 throw new JwtException("Token không hợp lệ", e);
             }
         };

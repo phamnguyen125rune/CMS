@@ -6,6 +6,8 @@ import IVS.CMS.services.dto.request.ReqCreateFormCategoryDTO;
 import IVS.CMS.services.dto.request.ReqUpdateFormCategoryDTO;
 import IVS.CMS.services.dto.response.RestResponse;
 import jakarta.validation.Valid;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -16,6 +18,8 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/form-categories")
 public class FormCategoryController {
+
+    private static final Logger log = LoggerFactory.getLogger(FormCategoryController.class);
 
     private final FormCategoryService formCategoryService;
 
@@ -71,7 +75,7 @@ public class FormCategoryController {
         } catch (org.springframework.dao.DataIntegrityViolationException e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(response);
         } catch (Exception e) {
-            System.out.println("Error deleting category: " + e.getMessage());
+            log.error("Error deleting form category id={}: {}", id, e.getMessage(), e);
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(response);
         }
     }
