@@ -61,6 +61,7 @@ public class DatabaseInitializer {
             }
 
             ensureGeneralInfoColumns();
+            ensureFormDetailsColumns();
             ensureBannerSchemaAndSeeds();
 
             log.info("Database initialization completed successfully.");
@@ -87,18 +88,31 @@ public class DatabaseInitializer {
             "newsletter_desc VARCHAR(255)",
             "footer_columns_json JSON"
         };
+        ensureTableColumns("general_info", columns);
+    }
+
+    private void ensureFormDetailsColumns() {
+        String[] columns = {
+            "gmail_message_id VARCHAR(255)",
+            "gmail_thread_id VARCHAR(255)",
+            "replied_at DATETIME(6)"
+        };
+        ensureTableColumns("form_details", columns);
+    }
+
+    private void ensureTableColumns(String tableName, String[] columns) {
         for (String colDef : columns) {
             String colName = colDef.split(" ")[0];
             try {
                 Integer count = jdbcTemplate.queryForObject(
-                    "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'general_info' AND COLUMN_NAME = ?",
-                    Integer.class, colName);
+                    "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?",
+                    Integer.class, tableName, colName);
                 if (count == null || count == 0) {
-                    jdbcTemplate.execute("ALTER TABLE general_info ADD COLUMN " + colDef);
-                    log.info("Added column {} to general_info", colName);
+                    jdbcTemplate.execute("ALTER TABLE " + tableName + " ADD COLUMN " + colDef);
+                    log.info("Added column {} to {}", colName, tableName);
                 }
             } catch (Exception e) {
-                log.warn("Could not check/add column {} to general_info: {}", colName, e.getMessage());
+                log.warn("Could not check/add column {} to {}: {}", colName, tableName, e.getMessage());
             }
         }
     }
@@ -419,6 +433,9 @@ public class DatabaseInitializer {
                 message TEXT NOT NULL,
                 status VARCHAR(30) NOT NULL DEFAULT 'NEW',
                 reply_message TEXT,
+                gmail_message_id VARCHAR(255),
+                gmail_thread_id VARCHAR(255),
+                replied_at DATETIME(6),
                 created_at DATETIME(6),
                 CONSTRAINT fk_form_category FOREIGN KEY (form_category_id) REFERENCES form_categories(form_category_id) ON DELETE RESTRICT
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -468,7 +485,6 @@ public class DatabaseInitializer {
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 
-
             -- 20. COMMENTS
 
             CREATE TABLE IF NOT EXISTS comments (
@@ -483,99 +499,6 @@ public class DatabaseInitializer {
                 updated_at DATETIME(6),
                 updated_by INTEGER UNSIGNED
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-
-                            -- 16. FORM CATEGORIES
-
-                            CREATE TABLE IF NOT EXISTS form_categories (
-                                form_category_id INTEGER UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-                                category_name VARCHAR(255) NOT NULL,
-                                created_at DATETIME(6),
-                                created_by INTEGER UNSIGNED,
-                                updated_at DATETIME(6),
-                                updated_by INTEGER UNSIGNED
-                            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-
-                            -- 17. FORM DETAILS
-
-                            CREATE TABLE IF NOT EXISTS form_details (
-                                form_id INTEGER UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-                                form_code VARCHAR(50) NOT NULL UNIQUE,
-                                full_name VARCHAR(60) NOT NULL,
-                                email VARCHAR(255) NOT NULL,
-                                phone_number VARCHAR(15) NOT NULL,
-                                company VARCHAR(255),
-                                form_category_id INTEGER UNSIGNED NOT NULL,
-                                message TEXT NOT NULL,
-                                status VARCHAR(30) NOT NULL DEFAULT 'NEW',
-                                reply_message TEXT,
-                                gmail_message_id VARCHAR(255),
-                                gmail_thread_id VARCHAR(255),
-                                replied_at DATETIME(6),
-                                created_at DATETIME(6),
-                                CONSTRAINT fk_form_category FOREIGN KEY (form_category_id) REFERENCES form_categories(form_category_id) ON DELETE RESTRICT
-                            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-
-                            -- 18. GENERAL INFO
-
-                            CREATE TABLE IF NOT EXISTS general_info (
-                                general_info_id INTEGER UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-                                logo VARCHAR(255) NOT NULL,
-                                company_name VARCHAR(255) NOT NULL,
-                                website_name VARCHAR(60),
-                                website_description TEXT(65535),
-                                email VARCHAR(255),
-                                company_phone_number VARCHAR(255),
-                                address VARCHAR(500),
-                                working_hours VARCHAR(255),
-                                map_embed_url TEXT(65535),
-                                facebook_link VARCHAR(255),
-                                twitter_link VARCHAR(255),
-                                instagram_link VARCHAR(255),
-                                linkedin_link VARCHAR(255),
-                                youtube_link VARCHAR(255),
-                                zalo_link VARCHAR(255),
-                                footer_links TEXT(65535),
-                                created_at DATETIME(6),
-                                created_by INTEGER UNSIGNED,
-                                updated_at DATETIME(6),
-                                updated_by INTEGER UNSIGNED
-                            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-
-                            -- 19. MENU
-
-                            CREATE TABLE IF NOT EXISTS menu (
-                                menu_id INTEGER UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-                                parent_id INTEGER UNSIGNED,
-                                title VARCHAR(255) NOT NULL,
-                                url VARCHAR(500) NOT NULL,
-                                display_order INTEGER NOT NULL,
-                                level INTEGER NOT NULL,
-                                visible BOOLEAN NOT NULL,
-                                created_at DATETIME(6),
-                                created_by INTEGER UNSIGNED,
-                                updated_at DATETIME(6),
-                                updated_by INTEGER UNSIGNED
-                            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-
-                            -- 20. COMMENTS
-
-                            CREATE TABLE IF NOT EXISTS comments (
-                                comment_id INTEGER UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-                                post_id INTEGER UNSIGNED NOT NULL,
-                                parent_id INTEGER UNSIGNED DEFAULT NULL,
-                                comment_text TEXT NOT NULL,
-                                image_url VARCHAR(500),
-                                status ENUM('pending', 'approved', 'rejected', 'spam') NOT NULL DEFAULT 'pending',
-                                created_at DATETIME(6),
-                                created_by INTEGER UNSIGNED NOT NULL,
-                                updated_at DATETIME(6),
-                                updated_by INTEGER UNSIGNED
-                            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
             -- 21. OAUTH LOGIN TICKETS
 
