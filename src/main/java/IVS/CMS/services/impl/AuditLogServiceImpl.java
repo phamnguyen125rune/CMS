@@ -7,6 +7,8 @@ import java.util.ArrayList;
 import java.util.List;
 import org.springframework.stereotype.Service;
 
+import IVS.CMS.config.PaginationConfig;
+import IVS.CMS.domain.PageQuery;
 import IVS.CMS.services.dto.request.ReqAuditLogFilterDTO;
 import IVS.CMS.services.dto.response.ResAuditLogDTO;
 import IVS.CMS.services.dto.response.ResAuditLogSearchDTO;
@@ -20,6 +22,7 @@ import lombok.RequiredArgsConstructor;
 public class AuditLogServiceImpl implements AuditLogService {
 
     private final AuditLogRepository auditLogRepository;
+    private final PaginationConfig paginationConfig;
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     @Override
@@ -28,12 +31,11 @@ public class AuditLogServiceImpl implements AuditLogService {
             filter = new ReqAuditLogFilterDTO();
         }
 
-        int page = (filter.getPage() != null && filter.getPage() >= 1) ? filter.getPage() : 1;
-        int size = (filter.getSize() != null && filter.getSize() >= 1) ? Math.min(filter.getSize(), 100) : 20;
-        int offset = (page - 1) * size;
+        PageQuery pagination = PageQuery.of(filter.getPage(), filter.getSize(),
+                this.paginationConfig.getAuditDefaultSize(), this.paginationConfig);
 
         ResAuditLogSearchDTO.SummaryStats summary = this.auditLogRepository.aggregateMetrics(filter);
-        List<ResAuditLogDTO> items = this.auditLogRepository.findAll(filter, size, offset);
+        List<ResAuditLogDTO> items = this.auditLogRepository.findAll(filter, pagination.size(), pagination.offset());
 
         long executionTimeMs = System.currentTimeMillis() - requestStartTime;
         if (summary != null) {
@@ -41,12 +43,11 @@ public class AuditLogServiceImpl implements AuditLogService {
         }
 
         long total = (summary != null) ? summary.getTotalRecords() : 0L;
-        int pages = (int) Math.ceil((double) total / size);
 
         ResultPaginationDTO.Meta meta = new ResultPaginationDTO.Meta();
-        meta.setPage(page);
-        meta.setPageSize(size);
-        meta.setPages(pages);
+        meta.setPage(pagination.page());
+        meta.setPageSize(pagination.size());
+        meta.setPages(pagination.totalPages(total));
         meta.setTotal(total);
 
         return ResAuditLogSearchDTO.builder()
@@ -58,23 +59,16 @@ public class AuditLogServiceImpl implements AuditLogService {
 
     @Override
     public ResultPaginationDTO getAllAuditLogs(ReqAuditLogFilterDTO filter, int page, int pageSize) {
-        if (page < 1) {
-            page = 1;
-        }
-        if (pageSize < 1) {
-            pageSize = 10;
-        }
+        PageQuery pagination = PageQuery.of(page, pageSize, this.paginationConfig);
 
         long total = this.auditLogRepository.count(filter);
-        int pages = (int) Math.ceil((double) total / pageSize);
-        int offset = (page - 1) * pageSize;
-
-        List<ResAuditLogDTO> listAuditLogRes = this.auditLogRepository.findAll(filter, pageSize, offset);
+        List<ResAuditLogDTO> listAuditLogRes = this.auditLogRepository.findAll(filter, pagination.size(),
+                pagination.offset());
 
         ResultPaginationDTO.Meta meta = new ResultPaginationDTO.Meta();
-        meta.setPage(page);
-        meta.setPageSize(pageSize);
-        meta.setPages(pages);
+        meta.setPage(pagination.page());
+        meta.setPageSize(pagination.size());
+        meta.setPages(pagination.totalPages(total));
         meta.setTotal(total);
 
         ResultPaginationDTO res = new ResultPaginationDTO();
@@ -86,7 +80,9 @@ public class AuditLogServiceImpl implements AuditLogService {
 
     @Override
     public byte[] exportToCsv(ReqAuditLogFilterDTO filter, int limit) {
-        List<ResAuditLogDTO> logs = this.auditLogRepository.findForExport(filter, limit);
+        int maxLimit = this.paginationConfig.getAuditExportMaxLimit();
+        int resolvedLimit = (limit >= 1) ? Math.min(limit, maxLimit) : maxLimit;
+        List<ResAuditLogDTO> logs = this.auditLogRepository.findForExport(filter, resolvedLimit);
 
         StringBuilder sb = new StringBuilder();
         // UTF-8 BOM Excel Vietnamese display support

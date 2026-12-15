@@ -1,5 +1,6 @@
 package IVS.CMS.repositories.impl;
 
+import IVS.CMS.config.PaginationConfig;
 import IVS.CMS.domain.Banner;
 import IVS.CMS.domain.PageQuery;
 import IVS.CMS.repositories.BannerRepository;
@@ -22,10 +23,12 @@ public class BannerRepositoryImpl implements BannerRepository {
 
     private final JdbcTemplate jdbcTemplate;
     private final BannerRowMapper rowMapper;
+    private final PaginationConfig paginationConfig;
 
-    public BannerRepositoryImpl(JdbcTemplate jdbcTemplate, BannerRowMapper rowMapper) {
+    public BannerRepositoryImpl(JdbcTemplate jdbcTemplate, BannerRowMapper rowMapper, PaginationConfig paginationConfig) {
         this.jdbcTemplate = jdbcTemplate;
         this.rowMapper = rowMapper;
+        this.paginationConfig = paginationConfig;
     }
 
     @Override
@@ -61,7 +64,7 @@ public class BannerRepositoryImpl implements BannerRepository {
             params.add(isActive);
         }
 
-        PageQuery pagination = PageQuery.of(page, size);
+        PageQuery pagination = PageQuery.of(page, size, paginationConfig);
         sql.append("ORDER BY display_order ASC, banner_id DESC LIMIT ? OFFSET ?");
         params.add(pagination.size());
         params.add(pagination.offset());

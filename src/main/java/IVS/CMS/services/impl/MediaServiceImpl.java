@@ -19,6 +19,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
+import IVS.CMS.config.UploadConfig;
 import IVS.CMS.domain.Media;
 import IVS.CMS.services.dto.response.ResMediaDTO;
 import IVS.CMS.repositories.MediaRepository;
@@ -29,14 +30,14 @@ import IVS.CMS.services.MediaService;
 public class MediaServiceImpl implements MediaService {
 
         private final MediaRepository mediaRepository;
+        private final UploadConfig uploadConfig;
 
         @Value("${media.upload-dir}")
         private String mediaUploadDir;
 
-        private static final long MAX_FILE_SIZE = 10 * 1024 * 1024;
-
-        public MediaServiceImpl(MediaRepository mediaRepository) {
+        public MediaServiceImpl(MediaRepository mediaRepository, UploadConfig uploadConfig) {
                 this.mediaRepository = mediaRepository;
+                this.uploadConfig = uploadConfig;
         }
 
         private Path getUploadPath() {
@@ -66,8 +67,10 @@ public class MediaServiceImpl implements MediaService {
                         throw new IllegalArgumentException("File không được để trống");
                 }
 
-                if (file.getSize() > MAX_FILE_SIZE) {
-                        throw new IllegalArgumentException("File không được vượt quá 10MB");
+                long maxSizeBytes = uploadConfig.getMediaMaxFileSizeBytes();
+                if (file.getSize() > maxSizeBytes) {
+                        throw new IllegalArgumentException(
+                                        "File không được vượt quá " + (maxSizeBytes / (1024 * 1024)) + "MB");
                 }
 
                 try {

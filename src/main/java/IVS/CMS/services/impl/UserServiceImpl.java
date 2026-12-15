@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import IVS.CMS.config.LoginSecurityConfig;
 import IVS.CMS.domain.Role;
 import IVS.CMS.domain.User;
 import IVS.CMS.repositories.RoleRepository;
@@ -36,10 +37,7 @@ public class UserServiceImpl implements UserService {
     private static final String ROLE_SUPER_ADMIN = "SUPER_ADMIN";
     private static final String STATUS_ACTIVE = "ACTIVE";
     private static final String STATUS_LOCKED = "LOCKED";
-    private static final String DEFAULT_RESET_PASSWORD = "123456";
     private static final long DEFAULT_USER_ROLE_ID = 0L;
-    private static final int MAX_LOGIN_ATTEMPTS = 5;
-    private static final long[] LOCK_MINUTES = { 1, 5, 15, 30, 60 };
 
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
@@ -47,6 +45,7 @@ public class UserServiceImpl implements UserService {
     private final PasswordEncoder passwordEncoder;
     private final FileUploadService fileUploadService;
     private final org.springframework.context.ApplicationEventPublisher eventPublisher;
+    private final LoginSecurityConfig loginSecurityConfig;
 
     @Override
     @Transactional
@@ -375,7 +374,8 @@ public class UserServiceImpl implements UserService {
         assertNotSuperAdmin(user, "Không thể reset mật khẩu tài khoản SUPER_ADMIN");
 
         long currentUserId = SecurityService.getCurrentUserId().orElse(0L);
-        this.userRepository.updatePassword(user.getUserId(), this.passwordEncoder.encode(DEFAULT_RESET_PASSWORD),
+        String defaultPassword = loginSecurityConfig.getDefaultResetPassword();
+        this.userRepository.updatePassword(user.getUserId(), this.passwordEncoder.encode(defaultPassword),
                 currentUserId, LocalDateTime.now());
         this.userRepository.clearLoginFailures(user.getUserId());
 
@@ -410,11 +410,11 @@ public class UserServiceImpl implements UserService {
             return "Email hoặc mật khẩu không chính xác";
         }
         int failedAttempts = (user.getFailedLoginAttempts() != null ? user.getFailedLoginAttempts() : 0) + 1;
-        int remainingAttempts = MAX_LOGIN_ATTEMPTS - failedAttempts;
+        int remainingAttempts = loginSecurityConfig.getMaxLoginAttempts() - failedAttempts;
 
         if (remainingAttempts <= 0) {
             int lockCount = (user.getLockCount() != null ? user.getLockCount() : 0) + 1;
-            long lockMinutes = resolveLockMinutes(lockCount);
+            long lockMinutes = loginSecurityConfig.resolveLockMinutes(lockCount);
             LocalDateTime lockedUntil = LocalDateTime.now().plusMinutes(lockMinutes);
 
             this.userRepository.updateLoginSecurity(user.getUserId(), 0, lockCount, lockedUntil);
@@ -558,7 +558,7 @@ public class UserServiceImpl implements UserService {
         user.setFailedLoginAttempts(0);
         user.setLockCount(0);
         user.setLockedUntil(null);
-        user.setPasswordHash(passwordEncoder.encode(DEFAULT_RESET_PASSWORD));
+        user.setPasswordHash(passwordEncoder.encode(loginSecurityConfig.getDefaultResetPassword()));
     }
 
     private void applyDefaultRegisteredRole(User user) {
@@ -649,11 +649,6 @@ public class UserServiceImpl implements UserService {
                 .replace('-', ' ')
                 .trim();
         return localPart.isEmpty() ? "Nhân viên mới" : localPart;
-    }
-
-    private long resolveLockMinutes(int lockCount) {
-        int index = Math.max(0, Math.min(lockCount - 1, LOCK_MINUTES.length - 1));
-        return LOCK_MINUTES[index];
     }
 
     private String normalizeStatus(String status) {

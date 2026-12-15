@@ -4,6 +4,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
+import IVS.CMS.config.UploadConfig;
 import IVS.CMS.services.FileUploadService;
 import IVS.CMS.services.error.BadRequestException;
 
@@ -22,7 +23,12 @@ public class FileUploadServiceImpl implements FileUploadService {
     @Value("${app.upload.dir:uploads/avatars}")
     private String uploadDir;
 
-    private static final long MAX_FILE_SIZE = 5 * 1024 * 1024;
+    private final UploadConfig uploadConfig;
+
+    public FileUploadServiceImpl(UploadConfig uploadConfig) {
+        this.uploadConfig = uploadConfig;
+    }
+
     private static final Set<String> ALLOWED_IMAGE_TYPES = Set.of(
             "image/jpeg",
             "image/png",
@@ -88,8 +94,9 @@ public class FileUploadServiceImpl implements FileUploadService {
             throw new BadRequestException("File không được để trống");
         }
 
-        if (file.getSize() > MAX_FILE_SIZE) {
-            throw new BadRequestException("File quá lớn. Giới hạn: 5MB");
+        long maxSizeBytes = uploadConfig.getAvatarMaxFileSizeBytes();
+        if (file.getSize() > maxSizeBytes) {
+            throw new BadRequestException("File quá lớn. Giới hạn: " + (maxSizeBytes / (1024 * 1024)) + "MB");
         }
 
         if (!isAllowedImageType(file.getContentType())) {

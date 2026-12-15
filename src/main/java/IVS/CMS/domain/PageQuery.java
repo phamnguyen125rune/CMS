@@ -1,22 +1,27 @@
 package IVS.CMS.domain;
 
+import IVS.CMS.config.PaginationConfig;
+
 /**
- * Tham số phân trang đã chuẩn hóa (1-based) dùng chung giữa Service và Repository.
+ * Tham số phân trang (1-based) dùng chung giữa Service và Repository.
  */
 public record PageQuery(int page, int size) {
 
-    public static final int DEFAULT_PAGE = 1;
-    public static final int DEFAULT_SIZE = 10;
-    public static final int MAX_SIZE = 100;
-
-    public static PageQuery of(int page, int size) {
-        return of(page, size, DEFAULT_SIZE);
+    public static PageQuery of(Integer page, Integer size, PaginationConfig config) {
+        return of(page, size, config.getDefaultPage(), config.getDefaultSize(), config.getMaxSize());
     }
 
-    public static PageQuery of(Integer page, Integer size, int defaultSize) {
-        int resolvedDefault = defaultSize > 0 ? Math.min(defaultSize, MAX_SIZE) : DEFAULT_SIZE;
-        int normalizedPage = (page != null && page >= DEFAULT_PAGE) ? page : DEFAULT_PAGE;
-        int normalizedSize = (size != null && size >= 1) ? Math.min(size, MAX_SIZE) : resolvedDefault;
+    public static PageQuery of(Integer page, Integer size, int defaultSize, PaginationConfig config) {
+        return of(page, size, config.getDefaultPage(), defaultSize, config.getMaxSize());
+    }
+
+    public static PageQuery of(Integer page, Integer size, int defaultPage, int defaultSize, int maxSize) {
+        int resolvedDefaultPage = Math.max(1, defaultPage);
+        int resolvedMaxSize = Math.max(1, maxSize);
+        int resolvedDefaultSize = Math.min(Math.max(1, defaultSize), resolvedMaxSize);
+
+        int normalizedPage = (page != null && page >= resolvedDefaultPage) ? page : resolvedDefaultPage;
+        int normalizedSize = (size != null && size >= 1) ? Math.min(size, resolvedMaxSize) : resolvedDefaultSize;
         return new PageQuery(normalizedPage, normalizedSize);
     }
 

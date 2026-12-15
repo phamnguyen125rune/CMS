@@ -1,5 +1,6 @@
 package IVS.CMS.services.impl;
 
+import IVS.CMS.config.PaginationConfig;
 import IVS.CMS.domain.FormDetail;
 import IVS.CMS.domain.PageQuery;
 import IVS.CMS.services.dto.request.ReqCreateFormDetailDTO;
@@ -20,10 +21,15 @@ public class FormDetailServiceImpl implements FormDetailService {
 
     private final FormDetailRepository formDetailRepository;
     private final GmailService gmailService;
+    private final PaginationConfig paginationConfig;
 
-    public FormDetailServiceImpl(FormDetailRepository formDetailRepository, GmailService gmailService) {
+    public FormDetailServiceImpl(
+            FormDetailRepository formDetailRepository,
+            GmailService gmailService,
+            PaginationConfig paginationConfig) {
         this.formDetailRepository = formDetailRepository;
         this.gmailService = gmailService;
+        this.paginationConfig = paginationConfig;
     }
 
     @Override
@@ -56,7 +62,7 @@ public class FormDetailServiceImpl implements FormDetailService {
 
     @Override
     public PaginationResponseDTO getAllFormDetails(String search, String status, int page, int size) {
-        PageQuery pagination = PageQuery.of(page, size);
+        PageQuery pagination = PageQuery.of(page, size, paginationConfig);
         List<FormDetail> list = formDetailRepository.findAll(search, status, pagination.page(), pagination.size());
         long totalElements = formDetailRepository.count(search, status);
 
