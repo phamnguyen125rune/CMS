@@ -4,6 +4,7 @@ import IVS.CMS.services.CollaboratorSettingService;
 import IVS.CMS.services.dto.request.ReqCollaboratorSetting;
 import IVS.CMS.services.dto.response.ResCollaboratorSetting;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -19,6 +20,7 @@ public class CollaboratorSettingController {
     }
 
     @PutMapping
+    @PreAuthorize("@permissionService.hasPermission('collaborator', 'UPDATE')")
     public ResCollaboratorSetting updateSetting(
             @RequestBody ReqCollaboratorSetting request
     ) {

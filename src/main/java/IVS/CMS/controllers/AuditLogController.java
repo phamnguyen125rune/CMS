@@ -5,6 +5,7 @@ import java.time.format.DateTimeFormatter;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -24,6 +25,7 @@ public class AuditLogController {
     private final AuditLogService auditLogService;
 
     @GetMapping
+    @PreAuthorize("@permissionService.hasPermission('logs', 'VIEW')")
     public ResponseEntity<ResAuditLogSearchDTO> getAllAuditLogs(
             @ModelAttribute ReqAuditLogFilterDTO filter) {
         long startTime = System.currentTimeMillis();
@@ -31,6 +33,7 @@ public class AuditLogController {
     }
 
     @GetMapping("/export")
+    @PreAuthorize("@permissionService.hasPermission('logs', 'VIEW')")
     public ResponseEntity<byte[]> exportAuditLogs(
             @ModelAttribute ReqAuditLogFilterDTO filter,
             @RequestParam(value = "limit", defaultValue = "5000") int limit) {

@@ -107,8 +107,9 @@ public class FormDetailController {
         return ResponseEntity.ok(response);
     }
     @PostMapping("/sync-gmail")
-public ResponseEntity<?> syncGmail() {
-    formDetailService.syncEmailsFromGmail();
-    return ResponseEntity.ok("Đồng bộ thư mới từ Gmail thành công");
-}
+    @PreAuthorize("@permissionService.hasPermission('contact', 'UPDATE')")
+    public ResponseEntity<?> syncGmail() {
+        formDetailService.syncEmailsFromGmail();
+        return ResponseEntity.ok("Đồng bộ thư mới từ Gmail thành công");
+    }
 }

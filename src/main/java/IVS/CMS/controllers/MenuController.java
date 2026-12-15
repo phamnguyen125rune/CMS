@@ -5,6 +5,7 @@ import IVS.CMS.services.dto.request.ReqMenuDTO;
 import IVS.CMS.services.dto.response.ResMenuDTO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -27,16 +28,19 @@ public class MenuController {
     }
 
     @PostMapping
+    @PreAuthorize("@permissionService.hasPermission('menu', 'CREATE')")
     public ResponseEntity<ResMenuDTO> create(@RequestBody ReqMenuDTO request) {
         return ResponseEntity.ok(menuService.create(request));
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("@permissionService.hasPermission('menu', 'UPDATE')")
     public ResponseEntity<ResMenuDTO> update(@PathVariable Long id, @RequestBody ReqMenuDTO request) {
         return ResponseEntity.ok(menuService.update(id, request));
     }
 
     @DeleteMapping("/{id}")
+    @PreAuthorize("@permissionService.hasPermission('menu', 'DELETE')")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         menuService.delete(id);
         return ResponseEntity.noContent().build();

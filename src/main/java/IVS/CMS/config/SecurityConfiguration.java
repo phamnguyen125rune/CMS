@@ -34,11 +34,7 @@ public class SecurityConfiguration {
                         "/swagger-ui.html",
                         "/api/v1/auth/forgot-password/request-otp",
                         "/api/v1/auth/forgot-password/verify-otp",
-                        "/api/v1/auth/forgot-password/reset",
-                        "/api/v1/menus/**",
-                        "/api/v1/gmail/oauth/**",       // Cho phép trình duyệt gọi luồng OAuth Google
-                        "/api/v1/form-details",         // Cho phép khách gửi form liên hệ ngoài website
-                        "/api/v1/form-categories/**"    // Cho phép lấy danh mục form ra ngoài website
+                        "/api/v1/auth/forgot-password/reset"
         };
 
         @Bean
@@ -63,14 +59,21 @@ public class SecurityConfiguration {
                                 .csrf(c -> c.disable())
                                 .authorizeHttpRequests(authz -> authz
                                                 .requestMatchers(publicEndpoints).permitAll()
+                                                .requestMatchers(HttpMethod.POST, "/api/v1/form-details").permitAll()
                                                 .requestMatchers(HttpMethod.GET,
                                                                 "/api/v1/posts/public/**",
+                                                                "/api/v1/posts/*/comments",
                                                                 "/api/v1/categories/**",
                                                                 "/api/v1/tags/**",
-                                                                "/api/v1/comments/**",
                                                                 "/api/v1/media/**",
                                                                 "/api/v1/banners/public/**",
-                                                                "/api/v1/general-info")
+                                                                "/api/v1/general-info",
+                                                                "/api/v1/menus/**",
+                                                                "/api/v1/collaborator",
+                                                                "/api/v1/collaborator/*",
+                                                                "/api/v1/collaborator-settings",
+                                                                "/api/v1/form-categories/**",
+                                                                "/api/v1/gmail/oauth/callback")
                                                 .permitAll()
                                                 .anyRequest().authenticated())
                                 .oauth2Login(oauth2 -> oauth2
