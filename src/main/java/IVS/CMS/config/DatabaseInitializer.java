@@ -4,6 +4,7 @@ import java.sql.Connection;
 
 import javax.sql.DataSource;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -22,6 +23,12 @@ public class DatabaseInitializer {
     private final DataSource dataSource;
     private final JdbcTemplate jdbcTemplate;
     private final PasswordEncoder passwordEncoder;
+
+    @Value("${CMS.default-admin.email:}")
+    private String defaultAdminEmail;
+
+    @Value("${CMS.default-admin.password:}")
+    private String defaultAdminPassword;
 
     @PostConstruct
     @SuppressWarnings("unused")
@@ -44,20 +51,25 @@ public class DatabaseInitializer {
 
                 ScriptUtils.executeSqlScript(connection, seedResource);
 
-                String insertUserSql = "INSERT INTO users " +
-                        "(employee_code, full_name, email, password_hash, role_id, is_active, is_system, gender) " +
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+                if (defaultAdminEmail != null && !defaultAdminEmail.isBlank()
+                        && defaultAdminPassword != null && !defaultAdminPassword.isBlank()) {
+                    String insertUserSql = "INSERT INTO users " +
+                            "(employee_code, full_name, email, password_hash, role_id, is_active, is_system, gender) " +
+                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
 
-                jdbcTemplate.update(
-                        insertUserSql,
-                        "EMP0000",
-                        "Admin System",
-                        "cms@gmail.com",
-                        passwordEncoder.encode("123456"),
-                        1,
-                        true,
-                        true,
-                        "others");
+                    jdbcTemplate.update(
+                            insertUserSql,
+                            "EMP0000",
+                            "Admin System",
+                            defaultAdminEmail.trim(),
+                            passwordEncoder.encode(defaultAdminPassword),
+                            1,
+                            true,
+                            true,
+                            "others");
+                } else {
+                    log.warn("CMS.default-admin credentials are not configured; skipping default admin user seed.");
+                }
             }
 
             ensureGeneralInfoColumns();
