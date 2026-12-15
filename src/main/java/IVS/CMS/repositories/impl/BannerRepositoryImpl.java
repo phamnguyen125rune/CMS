@@ -1,6 +1,7 @@
 package IVS.CMS.repositories.impl;
 
 import IVS.CMS.domain.Banner;
+import IVS.CMS.domain.PageQuery;
 import IVS.CMS.repositories.BannerRepository;
 import IVS.CMS.repositories.rowMapper.BannerRowMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -60,9 +61,10 @@ public class BannerRepositoryImpl implements BannerRepository {
             params.add(isActive);
         }
 
+        PageQuery pagination = PageQuery.of(page, size);
         sql.append("ORDER BY display_order ASC, banner_id DESC LIMIT ? OFFSET ?");
-        params.add(size);
-        params.add((page - 1) * size);
+        params.add(pagination.size());
+        params.add(pagination.offset());
 
         return jdbcTemplate.query(sql.toString(), rowMapper, params.toArray());
     }

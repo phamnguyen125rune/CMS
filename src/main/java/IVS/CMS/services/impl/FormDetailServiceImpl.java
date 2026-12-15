@@ -1,6 +1,7 @@
 package IVS.CMS.services.impl;
 
 import IVS.CMS.domain.FormDetail;
+import IVS.CMS.domain.PageQuery;
 import IVS.CMS.services.dto.request.ReqCreateFormDetailDTO;
 import IVS.CMS.services.dto.request.ReqReplyFormDetailDTO;
 import IVS.CMS.services.dto.response.PaginationResponseDTO;
@@ -55,26 +56,21 @@ public class FormDetailServiceImpl implements FormDetailService {
 
     @Override
     public PaginationResponseDTO getAllFormDetails(String search, String status, int page, int size) {
-        try {
-            List<FormDetail> list = formDetailRepository.findAll(search, status, page, size);
-            long totalElements = formDetailRepository.count(search, status);
-            int totalPages = (int) Math.ceil((double) totalElements / size);
+        PageQuery pagination = PageQuery.of(page, size);
+        List<FormDetail> list = formDetailRepository.findAll(search, status, pagination.page(), pagination.size());
+        long totalElements = formDetailRepository.count(search, status);
 
-            PaginationResponseDTO.Meta meta = new PaginationResponseDTO.Meta();
-            meta.setPage(page);
-            meta.setPageSize(size);
-            meta.setPages(totalPages);
-            meta.setTotal(totalElements);
+        PaginationResponseDTO.Meta meta = new PaginationResponseDTO.Meta();
+        meta.setPage(pagination.page());
+        meta.setPageSize(pagination.size());
+        meta.setPages(pagination.totalPages(totalElements));
+        meta.setTotal(totalElements);
 
-            PaginationResponseDTO response = new PaginationResponseDTO();
-            response.setMeta(meta);
-            response.setResult(list);
+        PaginationResponseDTO response = new PaginationResponseDTO();
+        response.setMeta(meta);
+        response.setResult(list);
 
-            return response;
-        } catch (Exception e) {
-            System.err.println("[FormDetailServiceImpl.getAllFormDetails] ERROR: " + e.getMessage());
-            throw e;
-        }
+        return response;
     }
 
     @Override
