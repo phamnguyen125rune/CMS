@@ -73,7 +73,7 @@ public class DatabaseInitializer {
             }
 
             ensureGeneralInfoColumns();
-            ensureFormDetailsColumns();
+            ensureFormDetailColumns();
             ensureBannerSchemaAndSeeds();
 
             log.info("Database initialization completed successfully.");
@@ -103,13 +103,22 @@ public class DatabaseInitializer {
         ensureTableColumns("general_info", columns);
     }
 
-    private void ensureFormDetailsColumns() {
+    private void ensureFormDetailColumns() {
         String[] columns = {
                 "gmail_message_id VARCHAR(255)",
                 "gmail_thread_id VARCHAR(255)",
                 "replied_at DATETIME(6)"
         };
-        ensureTableColumns("form_details", columns);
+        for (String colDef : columns) {
+            String colName = colDef.split(" ")[0];
+            Integer count = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'form_details' AND COLUMN_NAME = ?",
+                    Integer.class, colName);
+            if (count == null || count == 0) {
+                jdbcTemplate.execute("ALTER TABLE form_details ADD COLUMN " + colDef);
+                log.info("Added column {} to form_details", colName);
+            }
+        }
     }
 
     private void ensureTableColumns(String tableName, String[] columns) {
