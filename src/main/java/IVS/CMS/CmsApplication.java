@@ -13,7 +13,7 @@ public class CmsApplication {
         SpringApplication.run(CmsApplication.class, args);
     }
 
-    private static void loadDotEnv() {
+    public static void loadDotEnv() {
         File envFile = new File(".env");
         if (!envFile.exists()) {
             envFile = new File("CMS/.env");
