@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+import org.apache.catalina.connector.ClientAbortException;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -16,12 +17,13 @@ import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.InternalAuthenticationServiceException;
 import org.springframework.security.authentication.LockedException;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.validation.BindException;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.FieldError;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
-import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
@@ -88,13 +90,13 @@ public class GlobalException {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(res);
     }
 
-    @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<RestResponse<Object>> handleValidationException(MethodArgumentNotValidException ex, HttpServletRequest request) {
+    @ExceptionHandler(BindException.class)
+    public ResponseEntity<RestResponse<Object>> handleValidationException(BindException ex, HttpServletRequest request) {
         BindingResult result = ex.getBindingResult();
         List<FieldError> fieldErrors = result.getFieldErrors();
 
         List<String> errors = fieldErrors.stream()
-                .map(FieldError::getDefaultMessage)
+                .map(this::formatFieldError)
                 .collect(Collectors.toList());
         Object message = errors.isEmpty()
                 ? "Dữ liệu không hợp lệ"
@@ -108,6 +110,13 @@ public class GlobalException {
         res.setMessage(message);
 
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(res);
+    }
+
+    private String formatFieldError(FieldError fieldError) {
+        if (fieldError.isBindingFailure()) {
+            return String.format("Tham số '%s' có giá trị không hợp lệ", fieldError.getField());
+        }
+        return fieldError.getDefaultMessage();
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
@@ -210,6 +219,15 @@ public class GlobalException {
         res.setMessage("Dữ liệu đã tồn tại hoặc vi phạm ràng buộc hệ thống");
 
         return ResponseEntity.status(HttpStatus.CONFLICT).body(res);
+    }
+
+    @ExceptionHandler({ AsyncRequestNotUsableException.class, ClientAbortException.class })
+    public ResponseEntity<Void> handleClientAbortException(Exception ex, HttpServletRequest request) {
+        log.debug("Client aborted request {} {}: {}",
+                request != null ? request.getMethod() : "UNKNOWN",
+                request != null ? request.getRequestURI() : "UNKNOWN",
+                ex.getMessage());
+        return null;
     }
 
     @ExceptionHandler(Exception.class)

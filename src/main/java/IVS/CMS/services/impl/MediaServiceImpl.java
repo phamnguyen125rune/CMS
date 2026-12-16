@@ -22,9 +22,13 @@ import org.springframework.web.multipart.MultipartFile;
 import IVS.CMS.config.UploadConfig;
 import IVS.CMS.domain.Media;
 import IVS.CMS.services.dto.response.ResMediaDTO;
+import IVS.CMS.services.error.BadRequestException;
+import IVS.CMS.services.error.ResourceNotFoundException;
 import IVS.CMS.repositories.MediaRepository;
 import IVS.CMS.security.SecurityService;
 import IVS.CMS.services.MediaService;
+import IVS.CMS.services.error.BadRequestException;
+import IVS.CMS.services.error.ResourceNotFoundException;
 
 @Service
 public class MediaServiceImpl implements MediaService {
@@ -64,12 +68,12 @@ public class MediaServiceImpl implements MediaService {
         public ResMediaDTO upload(MultipartFile file) {
 
                 if (file == null || file.isEmpty()) {
-                        throw new IllegalArgumentException("File không được để trống");
+                        throw new BadRequestException("File không được để trống");
                 }
 
                 long maxSizeBytes = uploadConfig.getMediaMaxFileSizeBytes();
                 if (file.getSize() > maxSizeBytes) {
-                        throw new IllegalArgumentException(
+                        throw new BadRequestException(
                                         "File không được vượt quá " + (maxSizeBytes / (1024 * 1024)) + "MB");
                 }
 
@@ -85,7 +89,7 @@ public class MediaServiceImpl implements MediaService {
 
                         if (originalFileName == null || originalFileName.isBlank()) {
 
-                                throw new IllegalArgumentException("Tên file không hợp lệ");
+                                throw new BadRequestException("Tên file không hợp lệ");
                         }
 
                         String extension = "";
@@ -142,7 +146,7 @@ public class MediaServiceImpl implements MediaService {
         public ResponseEntity<Resource> view(long id) {
 
                 Media media = mediaRepository.findById(id)
-                                .orElseThrow(() -> new RuntimeException("Không tìm thấy file với id: " + id));
+                                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy file với id: " + id));
 
                 try {
 
@@ -152,7 +156,7 @@ public class MediaServiceImpl implements MediaService {
 
                         if (!Files.exists(filePath)) {
 
-                                throw new RuntimeException("File không tồn tại: " + filePath.toAbsolutePath());
+                                throw new ResourceNotFoundException("File không tồn tại: " + media.getFileName());
                         }
 
                         Resource resource = new FileSystemResource(filePath);
@@ -185,7 +189,7 @@ public class MediaServiceImpl implements MediaService {
         public ResponseEntity<Resource> download(long id) {
 
                 Media media = mediaRepository.findById(id)
-                                .orElseThrow(() -> new RuntimeException("File " + id + " không tồn tại"));
+                                .orElseThrow(() -> new ResourceNotFoundException("File " + id + " không tồn tại"));
 
                 try {
 
@@ -195,7 +199,7 @@ public class MediaServiceImpl implements MediaService {
 
                         if (!Files.exists(filePath)) {
 
-                                throw new RuntimeException("File không tồn tại: " + filePath.toAbsolutePath());
+                                throw new ResourceNotFoundException("File không tồn tại: " + media.getFileName());
                         }
 
                         Resource resource = new FileSystemResource(filePath);
@@ -223,10 +227,10 @@ public class MediaServiceImpl implements MediaService {
         @Override
         public void delete(long id) {
                 Media media = mediaRepository.findById(id)
-                                .orElseThrow(() -> new RuntimeException("File không tồn tại"));
+                                .orElseThrow(() -> new ResourceNotFoundException("File không tồn tại"));
 
                 if (mediaRepository.existsInPostMedia(id)) {
-                        throw new RuntimeException("Ảnh đang được sử dụng trong bài viết");
+                        throw new BadRequestException("Ảnh đang được sử dụng trong bài viết");
                 }
 
                 try {

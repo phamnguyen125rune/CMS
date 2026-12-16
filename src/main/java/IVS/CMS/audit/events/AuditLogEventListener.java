@@ -36,7 +36,7 @@ public class AuditLogEventListener {
             logEntity.setOldValue(sanitizer.sanitizeAndSerialize(event.getRequestData()));
             logEntity.setNewValue(sanitizer.sanitizeAndSerialize(event.getResponseData()));
 
-            logEntity.setStatusCode(event.getStatusCode() != null ? event.getStatusCode() : 500);
+            logEntity.setStatusCode(event.getStatusCode() != null ? event.getStatusCode() : 200);
             logEntity.setCreatedAt(LocalDateTime.now());
 
             auditLogRepository.save(logEntity);

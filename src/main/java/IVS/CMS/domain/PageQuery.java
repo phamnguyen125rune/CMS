@@ -22,11 +22,16 @@ public record PageQuery(int page, int size) {
 
         int normalizedPage = (page != null && page >= resolvedDefaultPage) ? page : resolvedDefaultPage;
         int normalizedSize = (size != null && size >= 1) ? Math.min(size, resolvedMaxSize) : resolvedDefaultSize;
+        int maxSafePage = (Integer.MAX_VALUE / normalizedSize) + 1;
+        if (normalizedPage > maxSafePage) {
+            normalizedPage = maxSafePage;
+        }
         return new PageQuery(normalizedPage, normalizedSize);
     }
 
     public int offset() {
-        return (page - 1) * size;
+        long rawOffset = (long) (page - 1) * size;
+        return (int) Math.min(rawOffset, Integer.MAX_VALUE);
     }
 
     public int totalPages(long totalElements) {

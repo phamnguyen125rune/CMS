@@ -58,24 +58,34 @@ public class AuditLogRowMapper implements RowMapper<ResAuditLogDTO> {
         if (trimmed.isEmpty()) {
             return null;
         }
-        // If already a valid JSON object, array, quoted string, boolean, or null literal
-        if ((trimmed.startsWith("{") && trimmed.endsWith("}"))
-                || (trimmed.startsWith("[") && trimmed.endsWith("]"))
-                || (trimmed.startsWith("\"") && trimmed.endsWith("\""))
-                || "true".equalsIgnoreCase(trimmed)
-                || "false".equalsIgnoreCase(trimmed)
-                || "null".equalsIgnoreCase(trimmed)) {
+        if (isValidJson(trimmed)) {
             return trimmed;
         }
-        // If it's a numeric literal
-        if (trimmed.matches("^-?\\d+(\\.\\d+)?$")) {
-            return trimmed;
-        }
-        // Plain text (error message, plain string): wrap in valid quoted JSON string
+        // Plain text or truncated/malformed JSON: wrap safely as a valid quoted JSON string
         try {
             return objectMapper.writeValueAsString(trimmed);
         } catch (Exception e) {
             return "\"" + trimmed.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r") + "\"";
+        }
+    }
+
+    private boolean isValidJson(String candidate) {
+        char first = candidate.charAt(0);
+        boolean looksLikeJson = (first == '{' && candidate.endsWith("}"))
+                || (first == '[' && candidate.endsWith("]"))
+                || (first == '"' && candidate.endsWith("\""))
+                || "true".equals(candidate)
+                || "false".equals(candidate)
+                || "null".equals(candidate)
+                || candidate.matches("^-?\\d+(\\.\\d+)?$");
+        if (!looksLikeJson) {
+            return false;
+        }
+        try {
+            objectMapper.readTree(candidate);
+            return true;
+        } catch (Exception e) {
+            return false;
         }
     }
 }
