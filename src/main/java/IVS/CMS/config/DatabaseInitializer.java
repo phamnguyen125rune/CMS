@@ -107,7 +107,8 @@ public class DatabaseInitializer {
         String[] columns = {
                 "gmail_message_id VARCHAR(255)",
                 "gmail_thread_id VARCHAR(255)",
-                "replied_at DATETIME(6)"
+                "replied_at DATETIME(6)",
+                "reply_image_url VARCHAR(255)"
         };
         ensureTableColumns("form_details", columns);
     }
@@ -459,6 +460,7 @@ public class DatabaseInitializer {
                 gmail_message_id VARCHAR(255),
                 gmail_thread_id VARCHAR(255),
                 replied_at DATETIME(6),
+                reply_image_url VARCHAR(255),
                 created_at DATETIME(6),
                 CONSTRAINT fk_form_category FOREIGN KEY (form_category_id) REFERENCES form_categories(form_category_id) ON DELETE RESTRICT
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

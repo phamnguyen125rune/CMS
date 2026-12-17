@@ -23,6 +23,9 @@ public class FileUploadServiceImpl implements FileUploadService {
     @Value("${cloudinary.avatar-folder:}")
     private String avatarFolder;
 
+    @Value("${cloudinary.reply-folder:contact-replies}")
+    private String replyFolder;
+
     private final Cloudinary cloudinary;
     private final UploadConfig uploadConfig;
 
@@ -45,6 +48,15 @@ public class FileUploadServiceImpl implements FileUploadService {
 
     @Override
     public String uploadAvatar(MultipartFile file) {
+        return uploadImage(file, avatarFolder);
+    }
+
+    @Override
+    public String uploadReplyImage(MultipartFile file) {
+        return uploadImage(file, replyFolder);
+    }
+
+    private String uploadImage(MultipartFile file, String folder) {
         validateFile(file);
 
         try {
@@ -53,7 +65,7 @@ public class FileUploadServiceImpl implements FileUploadService {
             Map<?, ?> uploadResult = cloudinary.uploader().upload(
                     file.getBytes(),
                     ObjectUtils.asMap(
-                            "folder", avatarFolder,
+                            "folder", folder,
                             "public_id", publicId,
                             "resource_type", "image"));
 

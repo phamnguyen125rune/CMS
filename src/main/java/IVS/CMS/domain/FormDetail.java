@@ -17,6 +17,7 @@ public class FormDetail {
     private String message;
     private String status;
     private String replyMessage;
+    private String replyImageUrl;
     private String gmailMessageId;
     private String gmailThreadId;
     private LocalDateTime repliedAt;
