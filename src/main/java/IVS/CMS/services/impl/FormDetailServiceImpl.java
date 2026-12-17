@@ -1,6 +1,8 @@
 package IVS.CMS.services.impl;
 
+import IVS.CMS.config.PaginationConfig;
 import IVS.CMS.domain.FormDetail;
+import IVS.CMS.domain.PageQuery;
 import IVS.CMS.services.dto.request.ReqCreateFormDetailDTO;
 import IVS.CMS.services.dto.request.ReqReplyFormDetailDTO;
 import IVS.CMS.services.dto.response.PaginationResponseDTO;
@@ -9,6 +11,8 @@ import IVS.CMS.services.FormDetailService;
 import IVS.CMS.services.GmailService;
 import com.google.api.services.gmail.model.Message;
 import jakarta.mail.internet.MimeMessage;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -17,12 +21,19 @@ import java.util.List;
 @Service
 public class FormDetailServiceImpl implements FormDetailService {
 
+    private static final Logger log = LoggerFactory.getLogger(FormDetailServiceImpl.class);
+
     private final FormDetailRepository formDetailRepository;
     private final GmailService gmailService;
+    private final PaginationConfig paginationConfig;
 
-    public FormDetailServiceImpl(FormDetailRepository formDetailRepository, GmailService gmailService) {
+    public FormDetailServiceImpl(
+            FormDetailRepository formDetailRepository,
+            GmailService gmailService,
+            PaginationConfig paginationConfig) {
         this.formDetailRepository = formDetailRepository;
         this.gmailService = gmailService;
+        this.paginationConfig = paginationConfig;
     }
 
     @Override
@@ -55,26 +66,21 @@ public class FormDetailServiceImpl implements FormDetailService {
 
     @Override
     public PaginationResponseDTO getAllFormDetails(String search, String status, int page, int size) {
-        try {
-            List<FormDetail> list = formDetailRepository.findAll(search, status, page, size);
-            long totalElements = formDetailRepository.count(search, status);
-            int totalPages = (int) Math.ceil((double) totalElements / size);
+        PageQuery pagination = PageQuery.of(page, size, paginationConfig);
+        List<FormDetail> list = formDetailRepository.findAll(search, status, pagination.page(), pagination.size());
+        long totalElements = formDetailRepository.count(search, status);
 
-            PaginationResponseDTO.Meta meta = new PaginationResponseDTO.Meta();
-            meta.setPage(page);
-            meta.setPageSize(size);
-            meta.setPages(totalPages);
-            meta.setTotal(totalElements);
+        PaginationResponseDTO.Meta meta = new PaginationResponseDTO.Meta();
+        meta.setPage(pagination.page());
+        meta.setPageSize(pagination.size());
+        meta.setPages(pagination.totalPages(totalElements));
+        meta.setTotal(totalElements);
 
-            PaginationResponseDTO response = new PaginationResponseDTO();
-            response.setMeta(meta);
-            response.setResult(list);
+        PaginationResponseDTO response = new PaginationResponseDTO();
+        response.setMeta(meta);
+        response.setResult(list);
 
-            return response;
-        } catch (Exception e) {
-            System.err.println("[FormDetailServiceImpl.getAllFormDetails] ERROR: " + e.getMessage());
-            throw e;
-        }
+        return response;
     }
 
     @Override
@@ -105,7 +111,7 @@ public class FormDetailServiceImpl implements FormDetailService {
                 gmailThreadId = sentMessage.getThreadId();
             }
         } catch (Exception e) {
-            System.err.println("[Gmail Reply Error]: " + e.getMessage());
+            log.error("Failed to send Gmail reply for formDetailId={}: {}", id, e.getMessage(), e);
             throw new RuntimeException("Lỗi khi gửi email phản hồi qua Gmail API: " + e.getMessage(), e);
         }
 
@@ -192,7 +198,7 @@ public class FormDetailServiceImpl implements FormDetailService {
                 formDetailRepository.save(form);
             }
         } catch (Exception e) {
-            System.err.println("[Gmail Sync Error]: " + e.getMessage());
+            log.error("Failed to sync emails from Gmail: {}", e.getMessage(), e);
         }
     }
 }

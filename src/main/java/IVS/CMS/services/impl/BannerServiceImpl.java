@@ -1,6 +1,8 @@
 package IVS.CMS.services.impl;
 
+import IVS.CMS.config.PaginationConfig;
 import IVS.CMS.domain.Banner;
+import IVS.CMS.domain.PageQuery;
 import IVS.CMS.repositories.BannerRepository;
 import IVS.CMS.services.BannerService;
 import IVS.CMS.services.dto.request.ReqCreateBannerDTO;
@@ -17,9 +19,11 @@ import java.util.stream.Collectors;
 public class BannerServiceImpl implements BannerService {
 
     private final BannerRepository bannerRepository;
+    private final PaginationConfig paginationConfig;
 
-    public BannerServiceImpl(BannerRepository bannerRepository) {
+    public BannerServiceImpl(BannerRepository bannerRepository, PaginationConfig paginationConfig) {
         this.bannerRepository = bannerRepository;
+        this.paginationConfig = paginationConfig;
     }
 
     @Override
@@ -30,14 +34,15 @@ public class BannerServiceImpl implements BannerService {
 
     @Override
     public ResultPaginationDTO getAllBanners(String search, String position, Boolean isActive, int page, int size) {
+        PageQuery pagination = PageQuery.of(page, size, paginationConfig);
         long total = bannerRepository.count(search, position, isActive);
-        List<Banner> list = bannerRepository.findAll(search, position, isActive, page, size);
+        List<Banner> list = bannerRepository.findAll(search, position, isActive, pagination.page(), pagination.size());
         List<ResBannerDTO> dtos = list.stream().map(this::mapToDTO).collect(Collectors.toList());
 
         ResultPaginationDTO.Meta meta = new ResultPaginationDTO.Meta();
-        meta.setPage(page);
-        meta.setPageSize(size);
-        meta.setPages((int) Math.ceil((double) total / size));
+        meta.setPage(pagination.page());
+        meta.setPageSize(pagination.size());
+        meta.setPages(pagination.totalPages(total));
         meta.setTotal(total);
 
         ResultPaginationDTO response = new ResultPaginationDTO();

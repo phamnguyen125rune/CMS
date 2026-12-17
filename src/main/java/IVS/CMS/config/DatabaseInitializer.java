@@ -4,6 +4,7 @@ import java.sql.Connection;
 
 import javax.sql.DataSource;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -22,6 +23,12 @@ public class DatabaseInitializer {
     private final DataSource dataSource;
     private final JdbcTemplate jdbcTemplate;
     private final PasswordEncoder passwordEncoder;
+
+    @Value("${CMS.default-admin.email:}")
+    private String defaultAdminEmail;
+
+    @Value("${CMS.default-admin.password:}")
+    private String defaultAdminPassword;
 
     @PostConstruct
     @SuppressWarnings("unused")
@@ -44,23 +51,29 @@ public class DatabaseInitializer {
 
                 ScriptUtils.executeSqlScript(connection, seedResource);
 
-                String insertUserSql = "INSERT INTO users " +
-                        "(employee_code, full_name, email, password_hash, role_id, is_active, is_system, gender) " +
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+                if (defaultAdminEmail != null && !defaultAdminEmail.isBlank()
+                        && defaultAdminPassword != null && !defaultAdminPassword.isBlank()) {
+                    String insertUserSql = "INSERT INTO users " +
+                            "(employee_code, full_name, email, password_hash, role_id, is_active, is_system, gender) " +
+                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
 
-                jdbcTemplate.update(
-                        insertUserSql,
-                        "EMP0000",
-                        "Admin System",
-                        "cms@gmail.com",
-                        passwordEncoder.encode("123456"),
-                        1,
-                        true,
-                        true,
-                        "others");
+                    jdbcTemplate.update(
+                            insertUserSql,
+                            "EMP0000",
+                            "Admin System",
+                            defaultAdminEmail.trim(),
+                            passwordEncoder.encode(defaultAdminPassword),
+                            1,
+                            true,
+                            true,
+                            "others");
+                } else {
+                    log.warn("CMS.default-admin credentials are not configured; skipping default admin user seed.");
+                }
             }
 
             ensureGeneralInfoColumns();
+            ensureFormDetailsColumns();
             ensureBannerSchemaAndSeeds();
 
             log.info("Database initialization completed successfully.");
@@ -73,32 +86,45 @@ public class DatabaseInitializer {
 
     private void ensureGeneralInfoColumns() {
         String[] columns = {
-            "show_topbar BOOLEAN NOT NULL DEFAULT TRUE",
-            "topbar_announcement_text VARCHAR(255)",
-            "topbar_announcement_url VARCHAR(255)",
-            "header_cta_text VARCHAR(100)",
-            "header_cta_url VARCHAR(255)",
-            "show_header_search BOOLEAN NOT NULL DEFAULT TRUE",
-            "show_theme_toggle BOOLEAN NOT NULL DEFAULT TRUE",
-            "show_language_switch BOOLEAN NOT NULL DEFAULT TRUE",
-            "footer_copyright VARCHAR(255)",
-            "show_newsletter BOOLEAN NOT NULL DEFAULT TRUE",
-            "newsletter_title VARCHAR(255)",
-            "newsletter_desc VARCHAR(255)",
-            "footer_columns_json JSON"
+                "show_topbar BOOLEAN NOT NULL DEFAULT TRUE",
+                "topbar_announcement_text VARCHAR(255)",
+                "topbar_announcement_url VARCHAR(255)",
+                "header_cta_text VARCHAR(100)",
+                "header_cta_url VARCHAR(255)",
+                "show_header_search BOOLEAN NOT NULL DEFAULT TRUE",
+                "show_theme_toggle BOOLEAN NOT NULL DEFAULT TRUE",
+                "show_language_switch BOOLEAN NOT NULL DEFAULT TRUE",
+                "footer_copyright VARCHAR(255)",
+                "show_newsletter BOOLEAN NOT NULL DEFAULT TRUE",
+                "newsletter_title VARCHAR(255)",
+                "newsletter_desc VARCHAR(255)",
+                "footer_columns_json JSON"
         };
+        ensureTableColumns("general_info", columns);
+    }
+
+    private void ensureFormDetailsColumns() {
+        String[] columns = {
+                "gmail_message_id VARCHAR(255)",
+                "gmail_thread_id VARCHAR(255)",
+                "replied_at DATETIME(6)"
+        };
+        ensureTableColumns("form_details", columns);
+    }
+
+    private void ensureTableColumns(String tableName, String[] columns) {
         for (String colDef : columns) {
             String colName = colDef.split(" ")[0];
             try {
                 Integer count = jdbcTemplate.queryForObject(
-                    "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'general_info' AND COLUMN_NAME = ?",
-                    Integer.class, colName);
+                        "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?",
+                        Integer.class, tableName, colName);
                 if (count == null || count == 0) {
-                    jdbcTemplate.execute("ALTER TABLE general_info ADD COLUMN " + colDef);
-                    log.info("Added column {} to general_info", colName);
+                    jdbcTemplate.execute("ALTER TABLE " + tableName + " ADD COLUMN " + colDef);
+                    log.info("Added column {} to {}", colName, tableName);
                 }
             } catch (Exception e) {
-                log.warn("Could not check/add column {} to general_info: {}", colName, e.getMessage());
+                log.warn("Could not check/add column {} to {}: {}", colName, tableName, e.getMessage());
             }
         }
     }
@@ -107,46 +133,56 @@ public class DatabaseInitializer {
         try {
             // Seed banner API if not exists
             Integer apiBannerCount = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM apis WHERE api_link = 'banner'",
-                Integer.class);
+                    "SELECT COUNT(*) FROM apis WHERE api_link = 'banner'",
+                    Integer.class);
             if (apiBannerCount == null || apiBannerCount == 0) {
-                jdbcTemplate.update("INSERT INTO apis (api_link, api_description) VALUES ('banner', 'Màn hình Quản lý Banner')");
+                jdbcTemplate.update(
+                        "INSERT INTO apis (api_link, api_description) VALUES ('banner', 'Màn hình Quản lý Banner')");
             }
-            Long bannerApiId = jdbcTemplate.queryForObject("SELECT api_id FROM apis WHERE api_link = 'banner'", Long.class);
+            Long bannerApiId = jdbcTemplate.queryForObject("SELECT api_id FROM apis WHERE api_link = 'banner'",
+                    Long.class);
             if (bannerApiId != null) {
                 for (int actionId = 1; actionId <= 4; actionId++) {
-                    jdbcTemplate.update("INSERT IGNORE INTO permissions (action_id, api_id) VALUES (?, ?)", actionId, bannerApiId);
-                    Long permId = jdbcTemplate.queryForObject("SELECT permission_id FROM permissions WHERE action_id = ? AND api_id = ?", Long.class, actionId, bannerApiId);
+
+                    Long permId = jdbcTemplate.queryForObject(
+                            "SELECT permission_id FROM permissions WHERE action_id = ? AND api_id = ?",
+                            Long.class,
+                            actionId,
+                            bannerApiId);
+
                     if (permId != null) {
-                        jdbcTemplate.update("INSERT IGNORE INTO role_permission (role_id, permission_id) VALUES (1, ?)", permId);
+                        jdbcTemplate.update(
+                                "INSERT IGNORE INTO role_permission (role_id, permission_id) VALUES (1, ?)",
+                                permId);
                     }
                 }
             }
 
             // Seed default banner if banners table exists and is empty
             Integer bannerCount = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM banners",
-                Integer.class);
+                    "SELECT COUNT(*) FROM banners",
+                    Integer.class);
             if (bannerCount == null || bannerCount == 0) {
                 String insertBannerSql = "INSERT INTO banners " +
-                    "(title, highlight_text, subtitle, description, image_url, primary_btn_text, primary_btn_url, secondary_btn_text, secondary_btn_url, stats_json, floating_badge_text, position, display_order, is_active, created_at) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(6))";
+                        "(title, highlight_text, subtitle, description, image_url, primary_btn_text, primary_btn_url, secondary_btn_text, secondary_btn_url, stats_json, floating_badge_text, position, display_order, is_active, created_at) "
+                        +
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(6))";
                 jdbcTemplate.update(
-                    insertBannerSql,
-                    "Kiến tạo tương lai số",
-                    "cho doanh nghiệp của bạn",
-                    "Đã phục vụ 500+ doanh nghiệp trên toàn quốc",
-                    "CMS cung cấp giải pháp công nghệ toàn diện — từ phát triển phần mềm đến chuyển đổi số — giúp doanh nghiệp tăng trưởng bền vững trong kỷ nguyên số.",
-                    "https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=560&h=420&fit=crop&auto=format",
-                    "Tư vấn miễn phí",
-                    "/lien-he",
-                    "Xem dự án",
-                    "/du-an",
-                    "[{\"num\": \"500+\", \"label\": \"Khách hàng\"}, {\"num\": \"200+\", \"label\": \"Dự án hoàn thành\"}, {\"num\": \"10+\", \"label\": \"Năm kinh nghiệm\"}]",
-                    "Đã phục vụ 500+ doanh nghiệp",
-                    "HOME_HERO",
-                    0,
-                    true);
+                        insertBannerSql,
+                        "Kiến tạo tương lai số",
+                        "cho doanh nghiệp của bạn",
+                        "Đã phục vụ 500+ doanh nghiệp trên toàn quốc",
+                        "CMS cung cấp giải pháp công nghệ toàn diện — từ phát triển phần mềm đến chuyển đổi số — giúp doanh nghiệp tăng trưởng bền vững trong kỷ nguyên số.",
+                        "https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=560&h=420&fit=crop&auto=format",
+                        "Tư vấn miễn phí",
+                        "/lien-he",
+                        "Xem dự án",
+                        "/du-an",
+                        "[{\"num\": \"500+\", \"label\": \"Khách hàng\"}, {\"num\": \"200+\", \"label\": \"Dự án hoàn thành\"}, {\"num\": \"10+\", \"label\": \"Năm kinh nghiệm\"}]",
+                        "Đã phục vụ 500+ doanh nghiệp",
+                        "HOME_HERO",
+                        0,
+                        true);
                 log.info("Default banner seeded successfully.");
             }
         } catch (Exception e) {
@@ -198,6 +234,7 @@ public class DatabaseInitializer {
                 created_by INTEGER UNSIGNED,
                 updated_at DATETIME(6),
                 updated_by INTEGER UNSIGNED,
+                CONSTRAINT uq_permission_action_api UNIQUE (action_id, api_id),
                 CONSTRAINT fk_perm_action FOREIGN KEY (action_id) REFERENCES actions(action_id) ON DELETE CASCADE,
                 CONSTRAINT fk_perm_api FOREIGN KEY (api_id) REFERENCES apis(api_id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -258,24 +295,24 @@ public class DatabaseInitializer {
                 CONSTRAINT fk_refresh_token_user FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-                            -- ============================================================
-                            -- 8. AUDIT LOGS
-                            -- ============================================================
-                            CREATE TABLE IF NOT EXISTS audit_logs (
-                                log_id INTEGER UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-                                user_id INTEGER UNSIGNED,
-                                entity_type VARCHAR(255) NOT NULL,
-                                entity_id INTEGER NOT NULL,
-                                action VARCHAR(255) NOT NULL,
-                                old_value TEXT,
-                                new_value TEXT,
-                                created_at DATETIME(6),
-                                status_code INTEGER NOT NULL,
-                                INDEX idx_audit_created_at (created_at DESC),
-                                INDEX idx_audit_entity (entity_type, entity_id, created_at DESC),
-                                INDEX idx_audit_user (user_id, created_at DESC),
-                                INDEX idx_audit_status (status_code, created_at DESC)
-                            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+            -- ============================================================
+            -- 8. AUDIT LOGS
+            -- ============================================================
+            CREATE TABLE IF NOT EXISTS audit_logs (
+                log_id INTEGER UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                user_id INTEGER UNSIGNED,
+                entity_type VARCHAR(255) NOT NULL,
+                entity_id INTEGER NOT NULL,
+                action VARCHAR(255) NOT NULL,
+                old_value TEXT,
+                new_value TEXT,
+                created_at DATETIME(6),
+                status_code INTEGER NOT NULL,
+                INDEX idx_audit_created_at (created_at DESC),
+                INDEX idx_audit_entity (entity_type, entity_id, created_at DESC),
+                INDEX idx_audit_user (user_id, created_at DESC),
+                INDEX idx_audit_status (status_code, created_at DESC)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 
             -- 9. MEDIA LIBRARY
@@ -419,6 +456,9 @@ public class DatabaseInitializer {
                 message TEXT NOT NULL,
                 status VARCHAR(30) NOT NULL DEFAULT 'NEW',
                 reply_message TEXT,
+                gmail_message_id VARCHAR(255),
+                gmail_thread_id VARCHAR(255),
+                replied_at DATETIME(6),
                 created_at DATETIME(6),
                 CONSTRAINT fk_form_category FOREIGN KEY (form_category_id) REFERENCES form_categories(form_category_id) ON DELETE RESTRICT
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -468,7 +508,6 @@ public class DatabaseInitializer {
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 
-
             -- 20. COMMENTS
 
             CREATE TABLE IF NOT EXISTS comments (
@@ -483,99 +522,6 @@ public class DatabaseInitializer {
                 updated_at DATETIME(6),
                 updated_by INTEGER UNSIGNED
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-
-                            -- 16. FORM CATEGORIES
-
-                            CREATE TABLE IF NOT EXISTS form_categories (
-                                form_category_id INTEGER UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-                                category_name VARCHAR(255) NOT NULL,
-                                created_at DATETIME(6),
-                                created_by INTEGER UNSIGNED,
-                                updated_at DATETIME(6),
-                                updated_by INTEGER UNSIGNED
-                            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-
-                            -- 17. FORM DETAILS
-
-                            CREATE TABLE IF NOT EXISTS form_details (
-                                form_id INTEGER UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-                                form_code VARCHAR(50) NOT NULL UNIQUE,
-                                full_name VARCHAR(60) NOT NULL,
-                                email VARCHAR(255) NOT NULL,
-                                phone_number VARCHAR(15) NOT NULL,
-                                company VARCHAR(255),
-                                form_category_id INTEGER UNSIGNED NOT NULL,
-                                message TEXT NOT NULL,
-                                status VARCHAR(30) NOT NULL DEFAULT 'NEW',
-                                reply_message TEXT,
-                                gmail_message_id VARCHAR(255),
-                                gmail_thread_id VARCHAR(255),
-                                replied_at DATETIME(6),
-                                created_at DATETIME(6),
-                                CONSTRAINT fk_form_category FOREIGN KEY (form_category_id) REFERENCES form_categories(form_category_id) ON DELETE RESTRICT
-                            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-
-                            -- 18. GENERAL INFO
-
-                            CREATE TABLE IF NOT EXISTS general_info (
-                                general_info_id INTEGER UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-                                logo VARCHAR(255) NOT NULL,
-                                company_name VARCHAR(255) NOT NULL,
-                                website_name VARCHAR(60),
-                                website_description TEXT(65535),
-                                email VARCHAR(255),
-                                company_phone_number VARCHAR(255),
-                                address VARCHAR(500),
-                                working_hours VARCHAR(255),
-                                map_embed_url TEXT(65535),
-                                facebook_link VARCHAR(255),
-                                twitter_link VARCHAR(255),
-                                instagram_link VARCHAR(255),
-                                linkedin_link VARCHAR(255),
-                                youtube_link VARCHAR(255),
-                                zalo_link VARCHAR(255),
-                                footer_links TEXT(65535),
-                                created_at DATETIME(6),
-                                created_by INTEGER UNSIGNED,
-                                updated_at DATETIME(6),
-                                updated_by INTEGER UNSIGNED
-                            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-
-                            -- 19. MENU
-
-                            CREATE TABLE IF NOT EXISTS menu (
-                                menu_id INTEGER UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-                                parent_id INTEGER UNSIGNED,
-                                title VARCHAR(255) NOT NULL,
-                                url VARCHAR(500) NOT NULL,
-                                display_order INTEGER NOT NULL,
-                                level INTEGER NOT NULL,
-                                visible BOOLEAN NOT NULL,
-                                created_at DATETIME(6),
-                                created_by INTEGER UNSIGNED,
-                                updated_at DATETIME(6),
-                                updated_by INTEGER UNSIGNED
-                            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-
-                            -- 20. COMMENTS
-
-                            CREATE TABLE IF NOT EXISTS comments (
-                                comment_id INTEGER UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-                                post_id INTEGER UNSIGNED NOT NULL,
-                                parent_id INTEGER UNSIGNED DEFAULT NULL,
-                                comment_text TEXT NOT NULL,
-                                image_url VARCHAR(500),
-                                status ENUM('pending', 'approved', 'rejected', 'spam') NOT NULL DEFAULT 'pending',
-                                created_at DATETIME(6),
-                                created_by INTEGER UNSIGNED NOT NULL,
-                                updated_at DATETIME(6),
-                                updated_by INTEGER UNSIGNED
-                            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
             -- 21. OAUTH LOGIN TICKETS
 
@@ -694,7 +640,9 @@ public class DatabaseInitializer {
                 ('menu', 'Màn hình Quản lý Menu'),
                 ('collaborator', 'Màn hình Quản lý Đối tác'),
                 ('form', 'Màn hình Quản lý Biểu mẫu'),
-                ('banner', 'Màn hình Quản lý Banner');
+                ('banner', 'Màn hình Quản lý Banner'),
+                ('post-review', 'Màn hình Quản lý Kiểm duyệt'),
+                ('partner', 'Màn hình Quản lý Đối tác');
 
 
             -- 4. SEED PERMISSIONS
@@ -709,7 +657,9 @@ public class DatabaseInitializer {
                 (1, 11), (2, 11), (3, 11), (4, 11),
                 (1, 12), (2, 12), (3, 12), (4, 12),
                 (1, 13), (2, 13), (3, 13), (4, 13),
-                (1, 14), (2, 14), (3, 14), (4, 14);
+                (1, 14), (2, 14), (3, 14), (4, 14),
+                (1, 15), (2, 15), (3, 15), (4, 15),
+                (1, 16), (2, 16), (3, 16), (4, 16);
 
 
             -- 5. SEED ROLE_PERMISSIONS
@@ -721,7 +671,8 @@ public class DatabaseInitializer {
                 (1, 12), (1, 13), (1, 14), (1, 15), (1, 16), (1, 19), (1, 20),
                 (1, 21), (1, 22), (1, 23), (1, 24), (1, 26), (1, 27), (1, 28), (1, 29),
                 (1, 30), (1, 31), (1, 32), (1, 33), (1, 34), (1, 35), (1, 36), (1, 37), (1, 38), (1, 39),
-                (1, 40), (1, 41), (1, 42), (1,43), (1, 44), (1, 45), (1, 46), (1, 47), (1, 48), (1, 49);
+                (1, 40), (1, 41), (1, 42), (1,43), (1, 44), (1, 45), (1, 46), (1, 47), (1, 48), (1, 49),
+                (1, 50), (1, 51), (1, 52), (1, 53), (1, 54), (1, 55), (1, 56), (1, 57), (1, 58);
 
 
             -- 10. POST CATEGORIES

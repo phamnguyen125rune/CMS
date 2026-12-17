@@ -8,9 +8,12 @@ import com.google.api.client.googleapis.auth.oauth2.GoogleTokenResponse;
 import com.google.api.client.http.javanet.NetHttpTransport;
 import com.google.api.client.json.gson.GsonFactory;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -23,6 +26,8 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/gmail/oauth")
 public class GmailAuthController {
+
+    private static final Logger log = LoggerFactory.getLogger(GmailAuthController.class);
 
     @Value("${google.client.id}")
     private String clientId;
@@ -49,6 +54,7 @@ public class GmailAuthController {
      * 1. Trả về link xác thực Google để Next.js mở hoặc redirect
      */
     @GetMapping({"/authorize", "/authorize-url"})
+    @PreAuthorize("@permissionService.hasPermission('contact', 'UPDATE')")
     public ResponseEntity<RestResponse<String>> authorize() {
         GoogleAuthorizationCodeRequestUrl url = new GoogleAuthorizationCodeRequestUrl(
                 clientId,
@@ -95,12 +101,9 @@ public class GmailAuthController {
 
             if (refreshToken != null && !refreshToken.isBlank()) {
                 CURRENT_REFRESH_TOKEN = refreshToken;
-                System.out.println("=================================================");
-                System.out.println(">>> REFRESH TOKEN MỚI LẤY ĐƯỢC: " + refreshToken);
-                System.out.println(">>> Hãy dán vào google.refresh.token trong application.properties nếu muốn cố định.");
-                System.out.println("=================================================");
+                log.info("Received new Gmail OAuth refresh token in memory; persist GOOGLE_REFRESH_TOKEN via environment configuration if needed.");
             } else {
-                System.out.println(">>> Google không trả Refresh Token mới (tài khoản đã được liên kết trước đó).");
+                log.info("Google OAuth completed without issuing a new refresh token (account was previously authorized).");
             }
 
             // Chuyển hướng người dùng quay lại thẳng màn hình quản lý CMS kèm trạng thái
@@ -108,7 +111,7 @@ public class GmailAuthController {
             response.sendRedirect(frontendRedirect + separator + "gmail_linked=true");
 
         } catch (Exception e) {
-            System.err.println("Lỗi xác thực OAuth: " + e.getMessage());
+            log.error("Gmail OAuth callback error: {}", e.getMessage(), e);
             String separator = frontendRedirect.contains("?") ? "&" : "?";
             String errorMsg = e.getMessage() != null ? e.getMessage() : "Unknown error";
             response.sendRedirect(frontendRedirect + separator + "error=" + java.net.URLEncoder.encode(errorMsg, java.nio.charset.StandardCharsets.UTF_8));

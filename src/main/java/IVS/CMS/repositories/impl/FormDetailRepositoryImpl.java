@@ -1,6 +1,8 @@
 package IVS.CMS.repositories.impl;
 
+import IVS.CMS.config.PaginationConfig;
 import IVS.CMS.domain.FormDetail;
+import IVS.CMS.domain.PageQuery;
 import IVS.CMS.repositories.FormDetailRepository;
 import IVS.CMS.repositories.rowMapper.FormDetailRowMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -22,10 +24,15 @@ public class FormDetailRepositoryImpl implements FormDetailRepository {
 
     private final JdbcTemplate jdbcTemplate;
     private final FormDetailRowMapper formDetailRowMapper;
+    private final PaginationConfig paginationConfig;
 
-    public FormDetailRepositoryImpl(JdbcTemplate jdbcTemplate, FormDetailRowMapper formDetailRowMapper) {
+    public FormDetailRepositoryImpl(
+            JdbcTemplate jdbcTemplate,
+            FormDetailRowMapper formDetailRowMapper,
+            PaginationConfig paginationConfig) {
         this.jdbcTemplate = jdbcTemplate;
         this.formDetailRowMapper = formDetailRowMapper;
+        this.paginationConfig = paginationConfig;
     }
 
     @Override
@@ -87,10 +94,10 @@ public class FormDetailRepositoryImpl implements FormDetailRepository {
             params.add(status.toLowerCase());
         }
 
-        sql.append(" ORDER BY created_at DESC");
-        
-        int offset = (page - 1) * size;
-        sql.append(" LIMIT ").append(offset).append(", ").append(size);
+        PageQuery pagination = PageQuery.of(page, size, paginationConfig);
+        sql.append(" ORDER BY created_at DESC LIMIT ? OFFSET ?");
+        params.add(pagination.size());
+        params.add(pagination.offset());
 
         return jdbcTemplate.query(sql.toString(), formDetailRowMapper, params.toArray());
     }

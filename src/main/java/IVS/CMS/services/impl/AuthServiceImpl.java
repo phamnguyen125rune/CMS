@@ -12,6 +12,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import IVS.CMS.config.LoginSecurityConfig;
 import IVS.CMS.domain.RefreshToken;
 import IVS.CMS.domain.User;
 import IVS.CMS.repositories.RefreshTokenRepository;
@@ -32,9 +33,6 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class AuthServiceImpl implements AuthService {
 
-    private static final int MAX_LOGIN_ATTEMPTS = 5;
-    private static final long[] LOCK_MINUTES = { 1, 5, 15, 30, 60 };
-
     private final AuthenticationManager authenticationManager;
     private final SecurityService securityService;
     private final AuthTokenService authTokenService;
@@ -43,6 +41,7 @@ public class AuthServiceImpl implements AuthService {
     private final UserRepository userRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final SessionEventService sessionEventService;
+    private final LoginSecurityConfig loginSecurityConfig;
 
     @Override
     @Transactional
@@ -163,11 +162,11 @@ public class AuthServiceImpl implements AuthService {
             return "Email hoặc mật khẩu không chính xác";
         }
         int failedAttempts = (user.getFailedLoginAttempts() != null ? user.getFailedLoginAttempts() : 0) + 1;
-        int remainingAttempts = MAX_LOGIN_ATTEMPTS - failedAttempts;
+        int remainingAttempts = loginSecurityConfig.getMaxLoginAttempts() - failedAttempts;
 
         if (remainingAttempts <= 0) {
             int lockCount = (user.getLockCount() != null ? user.getLockCount() : 0) + 1;
-            long lockMinutes = resolveLockMinutes(lockCount);
+            long lockMinutes = loginSecurityConfig.resolveLockMinutes(lockCount);
             LocalDateTime lockedUntil = LocalDateTime.now().plusMinutes(lockMinutes);
 
             userRepository.updateLoginSecurity(user.getUserId(), 0, lockCount, lockedUntil);
@@ -179,10 +178,5 @@ public class AuthServiceImpl implements AuthService {
         userRepository.updateLoginSecurity(user.getUserId(), failedAttempts,
                 user.getLockCount() != null ? user.getLockCount() : 0, null);
         return "Email hoặc mật khẩu không chính xác. Bạn còn " + remainingAttempts + " lần thử.";
-    }
-
-    private long resolveLockMinutes(int lockCount) {
-        int index = Math.max(0, Math.min(lockCount - 1, LOCK_MINUTES.length - 1));
-        return LOCK_MINUTES[index];
     }
 }

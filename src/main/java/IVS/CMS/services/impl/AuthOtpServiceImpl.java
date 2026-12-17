@@ -18,6 +18,7 @@ import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import IVS.CMS.config.OtpConfig;
 import IVS.CMS.domain.User;
 import IVS.CMS.services.dto.request.ReqResetPasswordWithOtpDTO;
 import IVS.CMS.services.dto.request.ReqUserCreateDTO;
@@ -34,13 +35,13 @@ public class AuthOtpServiceImpl implements AuthOtpService {
     private static final Logger log = LoggerFactory.getLogger(AuthOtpServiceImpl.class);
     private static final String PURPOSE_REGISTER = "REGISTER";
     private static final String PURPOSE_RESET_PASSWORD = "RESET_PASSWORD";
-    private static final int MAX_ATTEMPTS = 5;
 
     private final ConcurrentMap<String, PendingOtp> otpStore = new ConcurrentHashMap<>();
     private final SecureRandom secureRandom = new SecureRandom();
     private final JavaMailSender mailSender;
     private final UserRepository userRepository;
     private final UserService userService;
+    private final OtpConfig otpConfig;
 
     @Value("${CMS.mail.from:ivs.cms.1@gmail.com}")
     private String mailFrom;
@@ -63,10 +64,12 @@ public class AuthOtpServiceImpl implements AuthOtpService {
     public AuthOtpServiceImpl(
             JavaMailSender mailSender,
             UserRepository userRepository,
-            UserService userService) {
+            UserService userService,
+            OtpConfig otpConfig) {
         this.mailSender = mailSender;
         this.userRepository = userRepository;
         this.userService = userService;
+        this.otpConfig = otpConfig;
     }
 
     @Override
@@ -188,7 +191,7 @@ public class AuthOtpServiceImpl implements AuthOtpService {
             this.otpStore.remove(storeKey(email, purpose));
             throw new BadRequestException("Mã OTP đã hết hạn");
         }
-        if (pendingOtp.getAttempts() >= MAX_ATTEMPTS) {
+        if (pendingOtp.getAttempts() >= otpConfig.getMaxAttempts()) {
             this.otpStore.remove(storeKey(email, purpose));
             throw new BadRequestException("Bạn đã nhập sai quá nhiều lần, vui lòng gửi lại mã");
         }

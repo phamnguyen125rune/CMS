@@ -10,6 +10,7 @@ import java.util.Base64;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import IVS.CMS.config.LoginSecurityConfig;
 import IVS.CMS.domain.OAuthLoginTicket;
 import IVS.CMS.repositories.OAuthLoginTicketRepository;
 import IVS.CMS.services.OAuthLoginTicketService;
@@ -20,16 +21,14 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class OAuthLoginTicketServiceImpl implements OAuthLoginTicketService {
 
-    private static final int TICKET_BYTES = 32;
-    private static final long TICKET_VALIDITY_SECONDS = 120;
-
     private final SecureRandom secureRandom = new SecureRandom();
     private final OAuthLoginTicketRepository ticketRepository;
+    private final LoginSecurityConfig loginSecurityConfig;
 
     @Override
     @Transactional
     public String createTicket(long userId) {
-        byte[] randomBytes = new byte[TICKET_BYTES];
+        byte[] randomBytes = new byte[loginSecurityConfig.getOauthTicketBytes()];
         secureRandom.nextBytes(randomBytes);
         String rawTicket = Base64.getUrlEncoder().withoutPadding().encodeToString(randomBytes);
 
@@ -38,7 +37,7 @@ public class OAuthLoginTicketServiceImpl implements OAuthLoginTicketService {
         ticket.setTicketHash(hash(rawTicket));
         ticket.setUserId(userId);
         ticket.setCreatedAt(now);
-        ticket.setExpiredAt(now.plusSeconds(TICKET_VALIDITY_SECONDS));
+        ticket.setExpiredAt(now.plusSeconds(loginSecurityConfig.getOauthTicketValiditySeconds()));
         ticketRepository.save(ticket);
         return rawTicket;
     }

@@ -56,6 +56,7 @@ public class CommentController {
     }
 
     @PatchMapping("/comments/{id}/status")
+    @PreAuthorize("@permissionService.hasPermission('post', 'UPDATE')")
     public ResponseEntity<Void> changeStatus(
             @PathVariable("id") long id,
             @RequestBody Map<String, String> body) {
