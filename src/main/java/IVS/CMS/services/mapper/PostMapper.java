@@ -71,6 +71,8 @@ public class PostMapper {
         res.setContent(post.getContent());
         res.setStatus(post.getStatus());
         res.setWithdrawReason(post.getWithdrawReason());
+        res.setFeaturedMediaId(post.getFeaturedMediaId());
+        res.setOgImageId(post.getOgImageId());
         res.setPublishedAt(post.getPublishedAt());
         res.setCreatedAt(post.getCreatedAt());
         res.setUpdatedAt(post.getUpdatedAt());

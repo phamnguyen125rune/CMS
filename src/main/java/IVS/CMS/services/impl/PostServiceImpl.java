@@ -94,6 +94,13 @@ public class PostServiceImpl implements PostService {
         Post currentPost = this.postRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Bài viết không tồn tại"));
 
+        if (currentPost.getStatus() != PostStatusEnum.DRAFT
+                && currentPost.getStatus() != PostStatusEnum.REJECTED
+                && currentPost.getStatus() != PostStatusEnum.UNPUBLISHED) {
+            throw new BadRequestException(
+                    "Chỉ bài viết ở trạng thái DRAFT, REJECTED hoặc UNPUBLISHED mới được chỉnh sửa.");
+        }
+
         if (this.postRepository.existsBySlugForUpdate(id, req.getSlug())) {
             throw new BadRequestException("Đường dẫn (slug) '" + req.getSlug() + "' đã tồn tại");
         }
@@ -218,7 +225,13 @@ public class PostServiceImpl implements PostService {
     public void deletePost(long id) {
         Post post = this.postRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Bài viết không tồn tại"));
-        this.postRepository.delete(post.getPostId());
+        if (post.getStatus() != PostStatusEnum.DRAFT
+                && post.getStatus() != PostStatusEnum.REJECTED
+                && post.getStatus() != PostStatusEnum.UNPUBLISHED) {
+            throw new BadRequestException(
+                    "Chỉ bài viết ở trạng thái DRAFT, REJECTED hoặc UNPUBLISHED mới được xóa.");
+        }
+        this.postRepository.updateStatus(post.getPostId(), PostStatusEnum.DELETED.name(), null);
 
         Long currentUserId = SecurityService.getCurrentUserId().orElse(null);
         this.eventPublisher.publishEvent(new AuditLogEvent(

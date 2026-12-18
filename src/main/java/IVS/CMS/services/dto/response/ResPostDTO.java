@@ -30,6 +30,8 @@ public class ResPostDTO {
 
     private Metadata metadata;
     private Object jsonLd;
+    private Long featuredMediaId;
+    private Long ogImageId;
 
     private List<TagInfo> tags;
     private List<MediaInfo> mediaList;
