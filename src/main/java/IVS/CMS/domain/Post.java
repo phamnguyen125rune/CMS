@@ -29,6 +29,7 @@ public class Post {
     private Long featuredMediaId;
 
     private PostStatusEnum status;
+    private String withdrawReason;
     private Long categoryId;
 
     private LocalDateTime publishedAt;

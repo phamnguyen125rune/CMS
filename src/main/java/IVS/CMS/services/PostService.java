@@ -2,6 +2,7 @@ package IVS.CMS.services;
 
 import IVS.CMS.services.dto.request.ReqPostCreateDTO;
 import IVS.CMS.services.dto.request.ReqPostFilterDTO;
+import IVS.CMS.services.dto.request.ReqPostStatusDTO;
 import IVS.CMS.services.dto.request.ReqPostUpdateDTO;
 import IVS.CMS.services.dto.response.ResPostDTO;
 import IVS.CMS.services.dto.response.ResultPaginationDTO;
@@ -19,7 +20,7 @@ public interface PostService {
 
     void deletePost(long id);
 
-    void changeStatus(long id, String status);
+    void changeStatus(long id, ReqPostStatusDTO req);
 
     ResPostDTO getPostBySlug(String slug);
 

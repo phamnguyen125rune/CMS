@@ -12,6 +12,8 @@ import lombok.Setter;
 public class ResPostReviewDTO {
     private Long reviewId;
     private Long postId;
+    private Long reviewerId;
+    private String reviewerName;
     private ReviewerInfo reviewer;
     private PostReviewActionEnum action;
     private String comment;

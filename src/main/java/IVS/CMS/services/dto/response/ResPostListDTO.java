@@ -14,9 +14,13 @@ public class ResPostListDTO {
     private String slug;
     private String summary;
     private PostStatusEnum status;
+    private String withdrawReason;
     private ResPostDTO.CategoryInfo category;
     private ResPostDTO.AuthorInfo author;
+    private ResPostDTO.AuthorInfo approvedBy;
+    private ResPostDTO.AuthorInfo updatedBy;
     private String featuredMedia;
+    private ResPostReviewDTO latestReview;
 
     private LocalDateTime publishedAt;
     private LocalDateTime createdAt;

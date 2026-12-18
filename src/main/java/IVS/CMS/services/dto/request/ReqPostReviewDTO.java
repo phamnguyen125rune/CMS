@@ -12,4 +12,6 @@ public class ReqPostReviewDTO {
     private PostReviewActionEnum action;
 
     private String comment;
+
+    private boolean publishImmediately;
 }

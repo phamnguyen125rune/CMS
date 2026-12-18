@@ -41,6 +41,8 @@ public class DatabaseInitializer {
 
             ScriptUtils.executeSqlScript(connection, resource);
 
+            ensurePostWorkflowSchema();
+
             Integer count = jdbcTemplate.queryForObject(
                     "SELECT COUNT(*) FROM roles",
                     Integer.class);
@@ -70,6 +72,7 @@ public class DatabaseInitializer {
                 } else {
                     log.warn("CMS.default-admin credentials are not configured; skipping default admin user seed.");
                 }
+
             }
 
             ensureGeneralInfoColumns();
@@ -82,6 +85,46 @@ public class DatabaseInitializer {
             log.error("Error initializing database", e);
             throw new IllegalStateException("Database initialization failed", e);
         }
+    }
+
+    private void ensurePostWorkflowSchema() {
+        ensureTableColumns("posts", new String[] { "withdraw_reason TEXT" });
+        jdbcTemplate.update("""
+                INSERT INTO audit_logs (
+                    user_id, entity_type, entity_id, action, old_value, new_value, created_at, status_code
+                )
+                SELECT pr.reviewer_id, 'POST', pr.post_id,
+                       CASE WHEN pr.action = 'published' THEN 'PUBLISH' ELSE 'UNPUBLISH' END,
+                       CONCAT('{"legacyReviewId":', pr.review_id, '}'),
+                       CONCAT('{"status":"', UPPER(pr.action), '"}'),
+                       COALESCE(pr.created_at, NOW(6)), 200
+                FROM post_reviews pr
+                WHERE pr.action IN ('published', 'unpublished')
+                  AND NOT EXISTS (
+                      SELECT 1 FROM audit_logs a
+                      WHERE a.entity_type = 'POST'
+                        AND a.action = CASE WHEN pr.action = 'published' THEN 'PUBLISH' ELSE 'UNPUBLISH' END
+                        AND a.old_value = CONCAT('{"legacyReviewId":', pr.review_id, '}')
+                  )
+                """);
+        jdbcTemplate.update("""
+                DELETE FROM post_reviews
+                WHERE action IN ('published', 'unpublished')
+                """);
+        jdbcTemplate.execute("""
+                ALTER TABLE posts
+                MODIFY COLUMN status ENUM(
+                    'draft', 'pending', 'approved', 'rejected', 'published', 'unpublished', 'deleted'
+                ) NOT NULL
+                """);
+        jdbcTemplate.execute("""
+                ALTER TABLE posts
+                MODIFY COLUMN published_at DATETIME(6)
+                """);
+        jdbcTemplate.execute("""
+                ALTER TABLE post_reviews
+                MODIFY COLUMN action ENUM('pending', 'approved', 'rejected') NOT NULL
+                """);
     }
 
     private void ensureGeneralInfoColumns() {
@@ -366,9 +409,10 @@ public class DatabaseInitializer {
                 og_description VARCHAR(320),
                 og_image_id INTEGER UNSIGNED,
                 featured_media_id INTEGER UNSIGNED,
-                status ENUM('pending', 'draft', 'rejected', 'deleted', 'approved', 'published', 'unpublished') NOT NULL,
+                withdraw_reason TEXT,
+                status ENUM('draft', 'pending', 'approved', 'rejected', 'published', 'unpublished', 'deleted') NOT NULL,
                 category_id INTEGER UNSIGNED NOT NULL,
-                published_at DATETIME,
+                published_at DATETIME(6),
                 created_at DATETIME(6) NOT NULL,
                 created_by INTEGER UNSIGNED NOT NULL,
                 updated_at DATETIME(6),
@@ -385,7 +429,7 @@ public class DatabaseInitializer {
                 review_id INTEGER UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
                 post_id INTEGER UNSIGNED NOT NULL,
                 reviewer_id INTEGER UNSIGNED,
-                action ENUM('rejected', 'published', 'unpublished', 'approved') NOT NULL,
+                action ENUM('pending', 'approved', 'rejected') NOT NULL,
                 comment TEXT(65535),
                 created_at DATETIME(6),
                 updated_at DATETIME(6),

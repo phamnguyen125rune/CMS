@@ -30,7 +30,6 @@ public class PostMapper {
         post.setOgDescription(dto.getOgDescription());
         post.setOgImageId(dto.getOgImageId());
         post.setFeaturedMediaId(dto.getFeaturedMediaId());
-        post.setPublishedAt(dto.getPublishedAt());
         return post;
     }
 
@@ -58,7 +57,6 @@ public class PostMapper {
         post.setOgDescription(dto.getOgDescription());
         post.setOgImageId(dto.getOgImageId());
         post.setFeaturedMediaId(dto.getFeaturedMediaId());
-        post.setPublishedAt(dto.getPublishedAt());
         return post;
     }
 
@@ -72,11 +70,15 @@ public class PostMapper {
         res.setSummary(post.getSummary());
         res.setContent(post.getContent());
         res.setStatus(post.getStatus());
+        res.setWithdrawReason(post.getWithdrawReason());
         res.setPublishedAt(post.getPublishedAt());
         res.setCreatedAt(post.getCreatedAt());
         res.setUpdatedAt(post.getUpdatedAt());
 
         res.setAuthor(new ResPostDTO.AuthorInfo(post.getCreatedBy(), authorName != null ? authorName : "System"));
+        if (post.getUpdatedBy() != null) {
+            res.setUpdatedBy(new ResPostDTO.AuthorInfo(post.getUpdatedBy(), null));
+        }
 
         String catName = "";
         if (category != null) {

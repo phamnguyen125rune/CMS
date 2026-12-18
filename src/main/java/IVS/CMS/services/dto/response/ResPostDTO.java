@@ -18,8 +18,11 @@ public class ResPostDTO {
     private String summary;
     private String content;
     private PostStatusEnum status;
+    private String withdrawReason;
     private CategoryInfo category;
     private AuthorInfo author;
+    private AuthorInfo approvedBy;
+    private AuthorInfo updatedBy;
 
     private LocalDateTime publishedAt;
     private LocalDateTime createdAt;
@@ -30,6 +33,8 @@ public class ResPostDTO {
 
     private List<TagInfo> tags;
     private List<MediaInfo> mediaList;
+    private ResPostReviewDTO latestReview;
+    private List<ResPostReviewDTO> reviews;
 
     @Getter
     @Setter

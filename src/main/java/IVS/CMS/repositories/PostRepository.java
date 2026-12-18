@@ -23,7 +23,7 @@ public interface PostRepository {
 
     boolean existsBySlugForUpdate(long id, String slug);
 
-    void updateStatus(long id, String status, Long updatedBy);
+    void updateStatus(long id, String status, String withdrawReason);
 
     void addTagsToPost(long postId, List<Long> tagIds);
 

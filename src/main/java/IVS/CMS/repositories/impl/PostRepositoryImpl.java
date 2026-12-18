@@ -1,6 +1,7 @@
 package IVS.CMS.repositories.impl;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -36,12 +37,14 @@ public class PostRepositoryImpl implements PostRepository {
                         title, slug, summary, content,
                         meta_title, meta_description, canonical_url, is_indexable, is_followable,
                         og_title, og_description, og_image_id, featured_media_id,
-                        status, category_id, published_at, created_at, created_by, updated_at, updated_by
+                        status, category_id, published_at, withdraw_reason,
+                        created_at, created_by, updated_at, updated_by
                     ) VALUES (
                         :title, :slug, :summary, :content,
                         :metaTitle, :metaDescription, :canonicalUrl, :isIndexable, :isFollowable,
                         :ogTitle, :ogDescription, :ogImageId, :featuredMediaId,
-                        :status, :categoryId, :publishedAt, :createdAt, :createdBy, :updatedAt, :updatedBy
+                        :status, :categoryId, :publishedAt, :withdrawReason,
+                        :createdAt, :createdBy, :updatedAt, :updatedBy
                     )
                     """;
             KeyHolder keyHolder = new GeneratedKeyHolder();
@@ -68,6 +71,7 @@ public class PostRepositoryImpl implements PostRepository {
                         status = :status,
                         category_id = :categoryId,
                         published_at = :publishedAt,
+                        withdraw_reason = :withdrawReason,
                         updated_at = :updatedAt,
                         updated_by = :updatedBy
                     WHERE post_id = :postId
@@ -94,8 +98,32 @@ public class PostRepositoryImpl implements PostRepository {
             params.addValue("keyword", "%" + filter.getKeyword().trim() + "%");
         }
         if (filter.getStatus() != null && !filter.getStatus().trim().isEmpty()) {
+            String status = filter.getStatus().trim().toUpperCase(Locale.ROOT);
             condition.append(" AND p.status = :status ");
-            params.addValue("status", filter.getStatus().trim().toUpperCase());
+            params.addValue("status", status.toLowerCase(Locale.ROOT));
+        }
+        if (filter.getReviewAction() != null && !filter.getReviewAction().trim().isEmpty()) {
+            String reviewAction = filter.getReviewAction().trim().toUpperCase(Locale.ROOT);
+            condition.append("""
+                     AND EXISTS (
+                         SELECT 1 FROM post_reviews rf
+                         WHERE rf.post_id = p.post_id
+                           AND rf.action = :reviewAction
+                           AND NOT EXISTS (
+                               SELECT 1 FROM post_reviews newer_review
+                               WHERE newer_review.post_id = rf.post_id
+                                 AND (newer_review.created_at > rf.created_at
+                                      OR (newer_review.created_at = rf.created_at
+                                          AND newer_review.review_id > rf.review_id)
+                                      OR (newer_review.created_at IS NOT NULL
+                                          AND rf.created_at IS NULL)
+                                      OR (newer_review.created_at IS NULL
+                                          AND rf.created_at IS NULL
+                                          AND newer_review.review_id > rf.review_id))
+                           )
+                     )
+                    """);
+            params.addValue("reviewAction", reviewAction.toLowerCase(Locale.ROOT));
         }
         if (filter.getCategoryId() != null) {
             condition.append(" AND p.category_id = :categoryId ");
@@ -104,6 +132,10 @@ public class PostRepositoryImpl implements PostRepository {
         if (filter.getAuthorId() != null) {
             condition.append(" AND p.created_by = :authorId ");
             params.addValue("authorId", filter.getAuthorId());
+        }
+        if (filter.getAuthorName() != null && !filter.getAuthorName().trim().isEmpty()) {
+            condition.append(" AND uc.full_name LIKE :authorName ");
+            params.addValue("authorName", "%" + filter.getAuthorName().trim() + "%");
         }
         if (filter.getFromDate() != null) {
             condition.append(" AND DATE(p.created_at) >= :fromDate ");
@@ -123,13 +155,48 @@ public class PostRepositoryImpl implements PostRepository {
         String whereClause = buildFilterCondition(filter, params);
 
         String sql = """
-                SELECT p.post_id, p.title, p.slug, p.summary, p.status, p.published_at, p.created_at, p.created_by, p.updated_at, p.updated_by,
+                SELECT p.post_id, p.title, p.slug, p.summary, p.status, p.withdraw_reason, p.published_at, p.created_at, p.created_by, p.updated_at, p.updated_by,
                        p.featured_media_id,
                        c.category_id, c.category_name,
-                       uc.full_name AS created_by_name
+                       uc.full_name AS created_by_name,
+                       uu.full_name AS updated_by_name,
+                       apr.reviewer_id AS approved_by_id,
+                       apru.full_name AS approved_by_name,
+                       lr.review_id AS latest_review_id,
+                       lr.action AS latest_review_action,
+                       lr.comment AS latest_review_comment,
+                       lr.reviewer_id AS latest_reviewer_id,
+                       lru.full_name AS latest_reviewer_name,
+                       lr.created_at AS latest_review_created_at
                 FROM posts p
                 LEFT JOIN post_categories c ON p.category_id = c.category_id
                 LEFT JOIN users uc ON p.created_by = uc.user_id
+                LEFT JOIN users uu ON p.updated_by = uu.user_id
+                LEFT JOIN post_reviews apr ON apr.post_id = p.post_id
+                    AND apr.action = 'approved'
+                    AND NOT EXISTS (
+                        SELECT 1 FROM post_reviews newer_approved
+                        WHERE newer_approved.post_id = apr.post_id
+                          AND newer_approved.action = 'approved'
+                          AND (newer_approved.created_at > apr.created_at
+                               OR (newer_approved.created_at = apr.created_at
+                                   AND newer_approved.review_id > apr.review_id)
+                               OR (newer_approved.created_at IS NOT NULL AND apr.created_at IS NULL)
+                               OR (newer_approved.created_at IS NULL AND apr.created_at IS NULL
+                                   AND newer_approved.review_id > apr.review_id))
+                    )
+                LEFT JOIN users apru ON apr.reviewer_id = apru.user_id
+                LEFT JOIN post_reviews lr ON lr.post_id = p.post_id
+                    AND NOT EXISTS (
+                        SELECT 1 FROM post_reviews newer
+                        WHERE newer.post_id = lr.post_id
+                          AND (newer.created_at > lr.created_at
+                               OR (newer.created_at = lr.created_at AND newer.review_id > lr.review_id)
+                               OR (newer.created_at IS NOT NULL AND lr.created_at IS NULL)
+                               OR (newer.created_at IS NULL AND lr.created_at IS NULL
+                                   AND newer.review_id > lr.review_id))
+                    )
+                LEFT JOIN users lru ON lr.reviewer_id = lru.user_id
                 """
                 + whereClause + " ORDER BY p.created_at DESC LIMIT :limit OFFSET :offset";
 
@@ -142,7 +209,7 @@ public class PostRepositoryImpl implements PostRepository {
         MapSqlParameterSource params = new MapSqlParameterSource();
         String whereClause = buildFilterCondition(filter, params);
 
-        String sql = "SELECT COUNT(1) FROM posts p " + whereClause;
+        String sql = "SELECT COUNT(1) FROM posts p LEFT JOIN users uc ON p.created_by = uc.user_id " + whereClause;
         Long count = jdbcTemplate.queryForObject(sql, params, Long.class);
         return count != null ? count : 0L;
     }
@@ -172,22 +239,25 @@ public class PostRepositoryImpl implements PostRepository {
     }
 
     @Override
-    public void updateStatus(long id, String status, Long updatedBy) {
+    public void updateStatus(long id, String status, String withdrawReason) {
         String sql = """
                 UPDATE posts
-                SET status = :status,
+                SET status = LOWER(:status),
+                    withdraw_reason = CASE
+                                      WHEN LOWER(:status) = 'draft'
+                                      THEN :withdrawReason
+                                      ELSE withdraw_reason
+                                      END,
                     published_at = CASE
-                                    WHEN :status = 'PUBLISHED' AND published_at IS NULL THEN NOW(6)
+                                    WHEN UPPER(:status) = 'PUBLISHED' AND published_at IS NULL THEN NOW(6)
                                     ELSE published_at
-                                    END,
-                    updated_at = NOW(6),
-                    updated_by = :updatedBy
+                                    END
                 WHERE post_id = :id
                 """;
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("id", id)
                 .addValue("status", status)
-                .addValue("updatedBy", updatedBy);
+                .addValue("withdrawReason", withdrawReason);
         jdbcTemplate.update(sql, params);
     }
 
@@ -281,7 +351,7 @@ public class PostRepositoryImpl implements PostRepository {
         String sql = "SELECT * FROM posts WHERE slug = :slug AND status = :status";
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("slug", slug)
-                .addValue("status", status.name().toLowerCase());
+                .addValue("status", status.name().toLowerCase(Locale.ROOT));
         return jdbcTemplate.query(sql, params, mapperDb).stream().findFirst();
     }
 }
