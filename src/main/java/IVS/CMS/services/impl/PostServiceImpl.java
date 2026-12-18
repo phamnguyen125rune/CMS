@@ -123,6 +123,9 @@ public class PostServiceImpl implements PostService {
         if (tempPost.getIsFollowable() != null) {
             currentPost.setIsFollowable(tempPost.getIsFollowable());
         }
+        if (tempPost.getPublishedAt() != null) {
+            currentPost.setPublishedAt(tempPost.getPublishedAt());
+        }
         currentPost.setOgTitle(tempPost.getOgTitle());
         currentPost.setOgDescription(tempPost.getOgDescription());
         currentPost.setOgImageId(tempPost.getOgImageId());
@@ -328,8 +331,8 @@ public class PostServiceImpl implements PostService {
     @Override
     @Transactional(readOnly = true)
     public ResPostDTO getPostBySlug(String slug) {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        boolean isStaff = auth != null && auth.isAuthenticated() && !auth.getPrincipal().equals("anonymousUser");
+        boolean isStaff = this.permissionService.hasPermission("post", "VIEW")
+                || this.permissionService.hasPermission("post-review", "VIEW");
 
         Post post;
         if (isStaff) {
@@ -351,7 +354,9 @@ public class PostServiceImpl implements PostService {
         ResPostDTO resDTO = this.postMapper.postToResPostDTO(post, category, authorName, ogImageUrl);
         resDTO.setTags(this.postRepository.getTagsByPostId(post.getPostId()));
         resDTO.setMediaList(this.postRepository.getMediaByPostId(post.getPostId()));
-        populateReviews(resDTO, post.getPostId());
+        if (isStaff) {
+            populateReviews(resDTO, post.getPostId());
+        }
 
         return resDTO;
     }
@@ -372,7 +377,6 @@ public class PostServiceImpl implements PostService {
         ResPostDTO resDTO = this.postMapper.postToResPostDTO(post, category, authorName, ogImageUrl);
         resDTO.setTags(this.postRepository.getTagsByPostId(post.getPostId()));
         resDTO.setMediaList(this.postRepository.getMediaByPostId(post.getPostId()));
-        populateReviews(resDTO, post.getPostId());
         return resDTO;
     }
 

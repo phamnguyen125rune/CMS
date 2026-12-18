@@ -249,7 +249,7 @@ public class PostRepositoryImpl implements PostRepository {
                                       ELSE withdraw_reason
                                       END,
                     published_at = CASE
-                                    WHEN UPPER(:status) = 'PUBLISHED' AND published_at IS NULL THEN NOW(6)
+                                    WHEN UPPER(:status) = 'PUBLISHED' AND published_at IS NULL THEN :now
                                     ELSE published_at
                                     END
                 WHERE post_id = :id
@@ -257,7 +257,8 @@ public class PostRepositoryImpl implements PostRepository {
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("id", id)
                 .addValue("status", status)
-                .addValue("withdrawReason", withdrawReason);
+                .addValue("withdrawReason", withdrawReason)
+                .addValue("now", java.time.LocalDateTime.now());
         jdbcTemplate.update(sql, params);
     }
 

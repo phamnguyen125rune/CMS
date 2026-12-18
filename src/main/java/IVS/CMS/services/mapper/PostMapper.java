@@ -30,6 +30,7 @@ public class PostMapper {
         post.setOgDescription(dto.getOgDescription());
         post.setOgImageId(dto.getOgImageId());
         post.setFeaturedMediaId(dto.getFeaturedMediaId());
+        post.setPublishedAt(dto.getPublishedAt());
         return post;
     }
 
@@ -57,6 +58,8 @@ public class PostMapper {
         post.setOgDescription(dto.getOgDescription());
         post.setOgImageId(dto.getOgImageId());
         post.setFeaturedMediaId(dto.getFeaturedMediaId());
+        if (dto.getPublishedAt() != null)
+            post.setPublishedAt(dto.getPublishedAt());
         return post;
     }
 
