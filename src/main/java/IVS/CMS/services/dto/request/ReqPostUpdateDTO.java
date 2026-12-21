@@ -45,4 +45,5 @@ public class ReqPostUpdateDTO {
 
     private List<Long> tagIds;
     private List<Long> mediaIds;
+    private Boolean allowComments;
 }

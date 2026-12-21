@@ -43,4 +43,5 @@ public class ReqPostCreateDTO {
 
     private List<Long> tagIds;
     private List<Long> mediaIds;
+    private Boolean allowComments = true;
 }

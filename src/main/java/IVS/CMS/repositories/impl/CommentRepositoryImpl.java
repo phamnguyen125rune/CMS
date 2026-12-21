@@ -95,7 +95,7 @@ public class CommentRepositoryImpl implements CommentRepository {
     }
 
     @Override
-    public List<ResCommentDTO> findFlatCommentsByPostId(long postId, String status) {
+    public List<ResCommentDTO> findFlatCommentsByPostId(long postId, String status, Long currentUserId) {
         StringBuilder sql = new StringBuilder(
                 """
                         SELECT c.comment_id, c.post_id, c.parent_id, c.comment_text, c.image_url, c.status, c.created_at, c.updated_at,
@@ -107,14 +107,43 @@ public class CommentRepositoryImpl implements CommentRepository {
 
         MapSqlParameterSource params = new MapSqlParameterSource("postId", postId);
 
-        if (status != null && !status.equalsIgnoreCase("ALL")) {
+        if ("approved".equalsIgnoreCase(status)) {
+            if (currentUserId != null) {
+                sql.append(" AND (c.status = 'approved' OR (c.created_by = :currentUserId AND c.status = 'pending'))");
+                params.addValue("currentUserId", currentUserId);
+            } else {
+                sql.append(" AND c.status = 'approved'");
+            }
+        } else if (status != null && !status.equalsIgnoreCase("ALL")) {
             sql.append(" AND c.status = :status");
             params.addValue("status", status.toLowerCase());
         }
 
         sql.append(" ORDER BY c.created_at ASC");
 
-        return jdbcTemplate.query(sql.toString(), params, (rs, rowNum) -> {
+        return jdbcTemplate.query(sql.toString(), params, (rs, rowNum) -> mapCommentDTO(rs));
+    }
+
+    @Override
+    public List<ResCommentDTO> findAllComments(String status) {
+        StringBuilder sql = new StringBuilder(
+                """
+                        SELECT c.comment_id, c.post_id, c.parent_id, c.comment_text, c.image_url, c.status, c.created_at, c.updated_at,
+                               u.user_id, u.full_name, u.avatar_url
+                        FROM comments c
+                        INNER JOIN users u ON c.created_by = u.user_id
+                        WHERE 1=1
+                        """);
+        MapSqlParameterSource params = new MapSqlParameterSource();
+        if (status != null && !status.isBlank() && !status.equalsIgnoreCase("ALL")) {
+            sql.append(" AND c.status = :status");
+            params.addValue("status", status.toLowerCase());
+        }
+        sql.append(" ORDER BY c.created_at DESC");
+        return jdbcTemplate.query(sql.toString(), params, (rs, rowNum) -> mapCommentDTO(rs));
+    }
+
+    private ResCommentDTO mapCommentDTO(java.sql.ResultSet rs) throws java.sql.SQLException {
             ResCommentDTO dto = new ResCommentDTO();
             dto.setCommentId(rs.getLong("comment_id"));
             dto.setPostId(rs.getLong("post_id"));
@@ -135,6 +164,5 @@ public class CommentRepositoryImpl implements CommentRepository {
             dto.setAuthor(author);
 
             return dto;
-        });
     }
 }

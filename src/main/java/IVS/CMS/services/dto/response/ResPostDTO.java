@@ -32,6 +32,7 @@ public class ResPostDTO {
     private Object jsonLd;
     private Long featuredMediaId;
     private Long ogImageId;
+    private Boolean allowComments;
 
     private List<TagInfo> tags;
     private List<MediaInfo> mediaList;

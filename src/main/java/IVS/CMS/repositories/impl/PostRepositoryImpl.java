@@ -26,13 +26,13 @@ public class PostRepositoryImpl implements PostRepository {
                 title, slug, summary, content,
                 meta_title, meta_description, canonical_url, is_indexable, is_followable,
                 og_title, og_description, og_image_id, featured_media_id,
-                status, category_id, published_at, withdraw_reason,
+                status, category_id, published_at, withdraw_reason, allow_comments,
                 created_at, created_by, updated_at, updated_by
             ) VALUES (
                 :title, :slug, :summary, :content,
                 :metaTitle, :metaDescription, :canonicalUrl, :isIndexable, :isFollowable,
                 :ogTitle, :ogDescription, :ogImageId, :featuredMediaId,
-                :status, :categoryId, :publishedAt, :withdrawReason,
+                :status, :categoryId, :publishedAt, :withdrawReason, :allowComments,
                 :createdAt, :createdBy, :updatedAt, :updatedBy
             )
             """;
@@ -56,6 +56,7 @@ public class PostRepositoryImpl implements PostRepository {
                 category_id = :categoryId,
                 published_at = :publishedAt,
                 withdraw_reason = :withdrawReason,
+                allow_comments = :allowComments,
                 updated_at = :updatedAt,
                 updated_by = :updatedBy
             WHERE post_id = :postId

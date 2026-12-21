@@ -123,6 +123,9 @@ public class PostServiceImpl implements PostService {
         if (tempPost.getIsFollowable() != null) {
             currentPost.setIsFollowable(tempPost.getIsFollowable());
         }
+        if (tempPost.getAllowComments() != null) {
+            currentPost.setAllowComments(tempPost.getAllowComments());
+        }
         if (tempPost.getPublishedAt() != null) {
             currentPost.setPublishedAt(tempPost.getPublishedAt());
         }

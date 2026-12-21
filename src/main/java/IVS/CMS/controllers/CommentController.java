@@ -29,12 +29,25 @@ import lombok.RequiredArgsConstructor;
 public class CommentController {
 
     private final CommentService commentService;
+    private final IVS.CMS.security.PermissionService permissionService;
 
     @GetMapping("/posts/{postId}/comments")
     public ResponseEntity<List<ResCommentDTO>> getPostComments(
             @PathVariable("postId") long postId,
             @RequestParam(value = "status", defaultValue = "approved") String status) {
+        if (!"approved".equalsIgnoreCase(status)
+                && !permissionService.hasPermission("post", "UPDATE")
+                && !permissionService.hasPermission("post-review", "VIEW")) {
+            throw new IVS.CMS.services.error.ForbiddenException("Bạn không có quyền xem bình luận chưa duyệt");
+        }
         return ResponseEntity.ok(commentService.getCommentTreeByPostId(postId, status));
+    }
+
+    @GetMapping("/comments")
+    @PreAuthorize("@permissionService.hasPermission('post', 'UPDATE') or @permissionService.hasPermission('post-review', 'VIEW')")
+    public ResponseEntity<List<ResCommentDTO>> getAllComments(
+            @RequestParam(value = "status", required = false) String status) {
+        return ResponseEntity.ok(commentService.getAllComments(status));
     }
 
     @PostMapping("/comments")

@@ -7,6 +7,8 @@ import java.util.Map;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import IVS.CMS.domain.Comment;
+import IVS.CMS.domain.Post;
+import IVS.CMS.domain.constants.PostStatusEnum;
 import IVS.CMS.repositories.CommentRepository;
 import IVS.CMS.repositories.PostRepository;
 import IVS.CMS.security.SecurityService;
@@ -25,6 +27,7 @@ public class CommentServiceImpl implements CommentService {
 
     private final CommentRepository commentRepository;
     private final PostRepository postRepository;
+    private final IVS.CMS.security.PermissionService permissionService;
 
     @Override
     @Transactional
@@ -32,20 +35,30 @@ public class CommentServiceImpl implements CommentService {
         Long currentUserId = SecurityService.getCurrentUserId()
                 .orElseThrow(() -> new ForbiddenException("Vui lòng đăng nhập để bình luận"));
 
-        postRepository.findById(req.getPostId())
+        Post post = postRepository.findById(req.getPostId())
                 .orElseThrow(() -> new ResourceNotFoundException("Bài viết không tồn tại"));
+
+        if (post.getStatus() != PostStatusEnum.PUBLISHED) {
+            throw new BadRequestException("Chỉ có thể bình luận trên bài viết đã xuất bản");
+        }
+        if (Boolean.FALSE.equals(post.getAllowComments())) {
+            throw new BadRequestException("Bài viết này đã tắt bình luận");
+        }
 
         if (req.getParentId() != null) {
             commentRepository.findById(req.getParentId())
                     .orElseThrow(() -> new ResourceNotFoundException("Bình luận cha không tồn tại"));
         }
 
+        boolean isModerator = permissionService.hasPermission("post", "UPDATE")
+                || permissionService.hasPermission("post-review", "CREATE");
+
         Comment comment = new Comment();
         comment.setPostId(req.getPostId());
         comment.setParentId(req.getParentId());
         comment.setCommentText(req.getCommentText());
         comment.setImageUrl(req.getImageUrl());
-        comment.setStatus("approved");
+        comment.setStatus(isModerator ? "approved" : "pending");
         comment.setCreatedBy(currentUserId);
         comment.setUpdatedBy(currentUserId);
 
@@ -108,7 +121,8 @@ public class CommentServiceImpl implements CommentService {
 
     @Override
     public List<ResCommentDTO> getCommentTreeByPostId(long postId, String status) {
-        List<ResCommentDTO> flatComments = commentRepository.findFlatCommentsByPostId(postId, status);
+        Long currentUserId = SecurityService.getCurrentUserId().orElse(null);
+        List<ResCommentDTO> flatComments = commentRepository.findFlatCommentsByPostId(postId, status, currentUserId);
 
         Map<Long, ResCommentDTO> map = new HashMap<>();
         List<ResCommentDTO> rootComments = new ArrayList<>();
@@ -128,5 +142,10 @@ public class CommentServiceImpl implements CommentService {
             }
         }
         return rootComments;
+    }
+
+    @Override
+    public List<ResCommentDTO> getAllComments(String status) {
+        return commentRepository.findAllComments(status);
     }
 }

@@ -36,6 +36,7 @@ public class PostRowMapper implements RowMapper<Post> {
         post.setOgImageId(rs.getObject("og_image_id", Long.class));
         post.setFeaturedMediaId(rs.getObject("featured_media_id", Long.class));
         post.setWithdrawReason(rs.getString("withdraw_reason"));
+        post.setAllowComments(rs.getObject("allow_comments") != null ? rs.getBoolean("allow_comments") : true);
 
         String statusStr = rs.getString("status");
         if (statusStr != null && !statusStr.trim().isEmpty()) {
@@ -81,6 +82,7 @@ public class PostRowMapper implements RowMapper<Post> {
                 .addValue("ogImageId", post.getOgImageId())
                 .addValue("featuredMediaId", post.getFeaturedMediaId())
                 .addValue("withdrawReason", post.getWithdrawReason())
+                .addValue("allowComments", post.getAllowComments() != null ? post.getAllowComments() : true)
 
                 .addValue("status",
                         post.getStatus() != null ? post.getStatus().name().toLowerCase(Locale.ROOT) : null)

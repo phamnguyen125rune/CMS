@@ -30,6 +30,7 @@ public class PostMapper {
         post.setOgDescription(dto.getOgDescription());
         post.setOgImageId(dto.getOgImageId());
         post.setFeaturedMediaId(dto.getFeaturedMediaId());
+        post.setAllowComments(dto.getAllowComments() != null ? dto.getAllowComments() : true);
         post.setPublishedAt(dto.getPublishedAt());
         return post;
     }
@@ -58,6 +59,8 @@ public class PostMapper {
         post.setOgDescription(dto.getOgDescription());
         post.setOgImageId(dto.getOgImageId());
         post.setFeaturedMediaId(dto.getFeaturedMediaId());
+        if (dto.getAllowComments() != null)
+            post.setAllowComments(dto.getAllowComments());
         if (dto.getPublishedAt() != null)
             post.setPublishedAt(dto.getPublishedAt());
         return post;
@@ -76,6 +79,7 @@ public class PostMapper {
         res.setWithdrawReason(post.getWithdrawReason());
         res.setFeaturedMediaId(post.getFeaturedMediaId());
         res.setOgImageId(post.getOgImageId());
+        res.setAllowComments(post.getAllowComments() != null ? post.getAllowComments() : true);
         res.setPublishedAt(post.getPublishedAt());
         res.setCreatedAt(post.getCreatedAt());
         res.setUpdatedAt(post.getUpdatedAt());

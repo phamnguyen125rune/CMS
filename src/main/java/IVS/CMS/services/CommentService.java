@@ -16,4 +16,6 @@ public interface CommentService {
     void changeStatus(long commentId, String status);
 
     List<ResCommentDTO> getCommentTreeByPostId(long postId, String status);
+
+    List<ResCommentDTO> getAllComments(String status);
 }
