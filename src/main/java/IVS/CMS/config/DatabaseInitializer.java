@@ -1,6 +1,7 @@
 package IVS.CMS.config;
 
 import java.sql.Connection;
+import java.util.List;
 
 import javax.sql.DataSource;
 
@@ -75,6 +76,7 @@ public class DatabaseInitializer {
             ensureGeneralInfoColumns();
             ensureFormDetailsColumns();
             ensureBannerSchemaAndSeeds();
+            ensureAboutSchemaAndSeeds();
 
             log.info("Database initialization completed successfully.");
 
@@ -190,6 +192,123 @@ public class DatabaseInitializer {
             log.warn("Banner schema/seeds check notice: {}", e.getMessage());
         }
     }
+
+    private void ensureAboutSchemaAndSeeds() {
+        try {
+            jdbcTemplate.update("UPDATE menu SET url = '/about' WHERE url = '/gioi-thieu'");
+
+            Integer apiAboutCount = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM apis WHERE api_link = 'about'",
+                    Integer.class);
+            if (apiAboutCount == null || apiAboutCount == 0) {
+                jdbcTemplate.update(
+                        "INSERT INTO apis (api_link, api_description) VALUES ('about', 'Màn hình Quản lý Trang Giới thiệu')");
+            }
+            Long aboutApiId = jdbcTemplate.queryForObject(
+                    "SELECT api_id FROM apis WHERE api_link = 'about'",
+                    Long.class);
+            if (aboutApiId != null) {
+                List<Long> actionIds = jdbcTemplate.queryForList("SELECT action_id FROM actions", Long.class);
+                for (Long actionId : actionIds) {
+                    jdbcTemplate.update(
+                            "INSERT IGNORE INTO permissions (action_id, api_id, created_at) VALUES (?, ?, NOW(6))",
+                            actionId, aboutApiId);
+                    Long permId = jdbcTemplate.queryForObject(
+                            "SELECT permission_id FROM permissions WHERE action_id = ? AND api_id = ?",
+                            Long.class, actionId, aboutApiId);
+                    if (permId != null) {
+                        jdbcTemplate.update(
+                                "INSERT IGNORE INTO role_permission (role_id, permission_id) VALUES (1, ?)",
+                                permId);
+                    }
+                }
+            }
+
+            Integer aboutCount = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM about_page",
+                    Integer.class);
+            if (aboutCount == null || aboutCount == 0) {
+                jdbcTemplate.update(
+                        "INSERT INTO about_page (content_json, created_at) VALUES (?, NOW(6))",
+                        DEFAULT_ABOUT_CONTENT_JSON);
+                log.info("Default about_page seeded successfully.");
+            }
+        } catch (Exception e) {
+            log.warn("About schema/seeds check notice: {}", e.getMessage());
+        }
+    }
+
+    private static final String DEFAULT_ABOUT_CONTENT_JSON = """
+            {
+              "settings": {
+                "sectionOrder": ["hero", "values", "timeline", "team", "cta"],
+                "showHero": true,
+                "showValues": true,
+                "showTimeline": true,
+                "showTeam": true,
+                "showCta": true,
+                "heroEyebrow": "Về chúng tôi",
+                "heroTitle": "Chúng tôi là CMS",
+                "heroDescription": "Hơn 10 năm kiến tạo giải pháp công nghệ, chúng tôi tin rằng mỗi doanh nghiệp đều xứng đáng được trang bị công cụ tốt nhất để thành công trong thời đại số.",
+                "heroBgMode": "theme",
+                "heroBgColorStart": "#0f172a",
+                "heroBgColorEnd": "#1e3a5f",
+                "heroBgImageUrl": "",
+                "heroBgOverlayOpacity": 60,
+                "heroPrimaryBtnText": "",
+                "heroPrimaryBtnUrl": "",
+                "heroSecondaryBtnText": "",
+                "heroSecondaryBtnUrl": "",
+                "valuesEyebrow": "",
+                "valuesTitle": "",
+                "valuesDescription": "",
+                "valuesColumns": 3,
+                "valuesBgVariant": "background",
+                "timelineEyebrow": "Lịch sử hình thành",
+                "timelineTitle": "Hành trình 10 năm phát triển",
+                "timelineDescription": "",
+                "timelineBgVariant": "background",
+                "teamEyebrow": "Đội ngũ lãnh đạo",
+                "teamTitle": "Những con người tài năng",
+                "teamDescription": "Đội ngũ lãnh đạo với kinh nghiệm dày dặn, đam mê công nghệ và cam kết với sự thành công của khách hàng",
+                "teamColumns": 6,
+                "teamBgVariant": "surface",
+                "ctaTitle": "Muốn gia nhập đội ngũ CMS?",
+                "ctaDescription": "",
+                "ctaImageUrl": "https://images.unsplash.com/photo-1497366412874-3415097a27e7?w=1400&h=400&fit=crop&auto=format",
+                "ctaImageAlt": "CMS office",
+                "ctaOverlayOpacity": 60,
+                "ctaPrimaryBtnText": "Xem cơ hội nghề nghiệp",
+                "ctaPrimaryBtnUrl": "/tuyen-dung",
+                "ctaSecondaryBtnText": "",
+                "ctaSecondaryBtnUrl": "",
+                "seoTitle": "Giới thiệu | CMS",
+                "seoDescription": "Hơn 10 năm kiến tạo giải pháp công nghệ, chúng tôi tin rằng mỗi doanh nghiệp đều xứng đáng được trang bị công cụ tốt nhất để thành công trong thời đại số.",
+                "seoOgImageUrl": ""
+              },
+              "values": [
+                { "valueId": 1, "iconKey": "Target", "colorTheme": "blue", "title": "Sứ mệnh", "description": "Trao quyền cho doanh nghiệp Việt Nam thông qua công nghệ tiên tiến, giúp họ cạnh tranh và phát triển trong kỷ nguyên số toàn cầu.", "displayOrder": 0, "isActive": true },
+                { "valueId": 2, "iconKey": "Eye", "colorTheme": "violet", "title": "Tầm nhìn", "description": "Đến năm 2030, trở thành công ty công nghệ có tầm ảnh hưởng hàng đầu Đông Nam Á, phục vụ 2000+ doanh nghiệp ở 10 quốc gia.", "displayOrder": 1, "isActive": true },
+                { "valueId": 3, "iconKey": "Heart", "colorTheme": "rose", "title": "Giá trị cốt lõi", "description": "Chất lượng đi đầu — Tận tâm với khách hàng — Đổi mới sáng tạo không ngừng — Hợp tác và tôn trọng là nền tảng mọi hoạt động.", "displayOrder": 2, "isActive": true }
+              ],
+              "timeline": [
+                { "timelineId": 1, "yearLabel": "2014", "title": "Thành lập CMS", "description": "Ra đời với 5 thành viên sáng lập và tầm nhìn trở thành đối tác công nghệ hàng đầu Việt Nam.", "imageUrl": "", "displayOrder": 0, "isActive": true },
+                { "timelineId": 2, "yearLabel": "2016", "title": "Mở rộng ra Hà Nội", "description": "Thành lập văn phòng thứ hai tại Hà Nội, nâng tổng số nhân sự lên 30 người.", "imageUrl": "", "displayOrder": 1, "isActive": true },
+                { "timelineId": 3, "yearLabel": "2018", "title": "Đạt mốc 100 khách hàng", "description": "Phục vụ khách hàng thứ 100 và nhận giải thưởng \\"Startup công nghệ tiêu biểu\\" do Bộ KH&CN trao tặng.", "imageUrl": "", "displayOrder": 2, "isActive": true },
+                { "timelineId": 4, "yearLabel": "2020", "title": "Mở rộng dịch vụ Cloud", "description": "Ra mắt dịch vụ Cloud & DevOps, đồng thời kết hợp với AWS và Google Cloud trở thành đối tác ủy quyền.", "imageUrl": "", "displayOrder": 3, "isActive": true },
+                { "timelineId": 5, "yearLabel": "2022", "title": "Hợp tác quốc tế", "description": "Ký kết hợp tác chiến lược với 3 tập đoàn công nghệ Nhật Bản và Singapore, mở rộng thị trường quốc tế.", "imageUrl": "", "displayOrder": 4, "isActive": true },
+                { "timelineId": 6, "yearLabel": "2024", "title": "500+ Khách hàng toàn cầu", "description": "Đạt dấu mốc 500 doanh nghiệp tin dùng, với đội ngũ 150+ chuyên gia trên 3 văn phòng.", "imageUrl": "", "displayOrder": 5, "isActive": true }
+              ],
+              "team": [
+                { "memberId": 1, "fullName": "Nguyễn Văn Hoàng", "roleTitle": "CEO & Co-founder", "avatarUrl": "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400&h=400&fit=crop&auto=format", "bio": "", "email": "", "linkedinUrl": "", "displayOrder": 0, "isActive": true },
+                { "memberId": 2, "fullName": "Trần Thị Minh Châu", "roleTitle": "CTO & Co-founder", "avatarUrl": "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=400&h=400&fit=crop&auto=format", "bio": "", "email": "", "linkedinUrl": "", "displayOrder": 1, "isActive": true },
+                { "memberId": 3, "fullName": "Lê Quốc Bảo", "roleTitle": "CPO — Sản phẩm", "avatarUrl": "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=400&h=400&fit=crop&auto=format", "bio": "", "email": "", "linkedinUrl": "", "displayOrder": 2, "isActive": true },
+                { "memberId": 4, "fullName": "Phạm Thị Hương Ly", "roleTitle": "CMO — Marketing", "avatarUrl": "https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=400&h=400&fit=crop&auto=format", "bio": "", "email": "", "linkedinUrl": "", "displayOrder": 3, "isActive": true },
+                { "memberId": 5, "fullName": "Hoàng Văn Phú", "roleTitle": "Lead Engineer", "avatarUrl": "https://images.unsplash.com/photo-1566492031773-4f4e44671857?w=400&h=400&fit=crop&auto=format", "bio": "", "email": "", "linkedinUrl": "", "displayOrder": 4, "isActive": true },
+                { "memberId": 6, "fullName": "Ngô Thị Thu Hà", "roleTitle": "Head of Design", "avatarUrl": "https://images.unsplash.com/photo-1487412720507-e7ab37603c6f?w=400&h=400&fit=crop&auto=format", "bio": "", "email": "", "linkedinUrl": "", "displayOrder": 5, "isActive": true }
+              ]
+            }
+            """;
 
     private static final String SCHEMA_SQL = """
 
@@ -587,6 +706,18 @@ public class DatabaseInitializer {
                 updated_at DATETIME(6),
                 updated_by INTEGER UNSIGNED
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
+            -- 24. ABOUT PAGE (singleton JSON, matching general_info audit columns)
+
+            CREATE TABLE IF NOT EXISTS about_page (
+                about_id INTEGER UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                content_json JSON NOT NULL,
+                created_at DATETIME(6),
+                created_by INTEGER UNSIGNED,
+                updated_at DATETIME(6),
+                updated_by INTEGER UNSIGNED
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
             """;
 
     private static final String SEED_SQL = """
@@ -740,7 +871,7 @@ public class DatabaseInitializer {
 
             INSERT IGNORE INTO menu (parent_id, title, url, display_order, level, visible)
             VALUES
-                (NULL, 'Giới thiệu', '/gioi-thieu', 2, 1, 1),
+                (NULL, 'Giới thiệu', '/about', 2, 1, 1),
                 (NULL, 'Bài viết', '/bai-viet', 3, 1, 1),
                 (3, 'Tin tức công ty', '/bai-viet?danh-muc=tin-tuc', 2, 2, 1),
                 (NULL, 'Dự án', '/du-an', 4, 1, 1),
