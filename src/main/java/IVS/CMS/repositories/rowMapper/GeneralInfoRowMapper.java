@@ -65,8 +65,12 @@ public class GeneralInfoRowMapper implements RowMapper<GeneralInfo> {
                 info.setMapEmbedUrl(
                                 rs.getString("map_embed_url"));
 
+                if (hasColumn(rs, "footer_name")) {
+                        info.setFooterName(trimToNull(rs.getString("footer_name")));
+                }
+
                 info.setFooterLinks(
-                                rs.getString("footer_links"));
+                                trimToNull(rs.getString("footer_links")));
 
                 if (hasColumn(rs, "show_topbar")) {
                     info.setShowTopbar(rs.getObject("show_topbar") != null ? rs.getBoolean("show_topbar") : true);
@@ -138,5 +142,14 @@ public class GeneralInfoRowMapper implements RowMapper<GeneralInfo> {
                 } catch (SQLException e) {
                         return false;
                 }
+        }
+
+        private String trimToNull(String value) {
+                if (value == null) {
+                        return null;
+                }
+
+                String trimmed = value.trim();
+                return trimmed.isEmpty() ? null : trimmed;
         }
 }

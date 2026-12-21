@@ -48,11 +48,11 @@ public class GeneralInfoRepositoryImpl
                 String sql = "INSERT INTO general_info " +
                                 "(logo, company_name, website_name, website_description, email, " +
                                 "facebook_link, twitter_link, instagram_link, linkedin_link, youtube_link, zalo_link, " +
-                                "company_phone_number, address, working_hours, map_embed_url, footer_links, " +
+                                "company_phone_number, address, working_hours, map_embed_url, footer_name, footer_links, " +
                                 "show_topbar, topbar_announcement_text, topbar_announcement_url, header_cta_text, header_cta_url, " +
                                 "show_header_search, show_theme_toggle, show_language_switch, footer_copyright, show_newsletter, " +
                                 "newsletter_title, newsletter_desc, footer_columns_json, created_at, created_by) " +
-                                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
                 KeyHolder keyHolder = new GeneratedKeyHolder();
                 LocalDateTime now = LocalDateTime.now();
@@ -77,24 +77,25 @@ public class GeneralInfoRepositoryImpl
                         ps.setString(13, info.getAddress());
                         ps.setString(14, info.getWorkingHours());
                         ps.setString(15, info.getMapEmbedUrl());
-                        ps.setString(16, info.getFooterLinks());
+                        ps.setString(16, info.getFooterName());
+                        ps.setString(17, info.getFooterLinks());
 
-                        ps.setBoolean(17, info.getShowTopbar() != null ? info.getShowTopbar() : true);
-                        ps.setString(18, info.getTopbarAnnouncementText());
-                        ps.setString(19, info.getTopbarAnnouncementUrl());
-                        ps.setString(20, info.getHeaderCtaText());
-                        ps.setString(21, info.getHeaderCtaUrl());
-                        ps.setBoolean(22, info.getShowHeaderSearch() != null ? info.getShowHeaderSearch() : true);
-                        ps.setBoolean(23, info.getShowThemeToggle() != null ? info.getShowThemeToggle() : true);
-                        ps.setBoolean(24, info.getShowLanguageSwitch() != null ? info.getShowLanguageSwitch() : true);
-                        ps.setString(25, info.getFooterCopyright());
-                        ps.setBoolean(26, info.getShowNewsletter() != null ? info.getShowNewsletter() : true);
-                        ps.setString(27, info.getNewsletterTitle());
-                        ps.setString(28, info.getNewsletterDesc());
-                        ps.setString(29, info.getFooterColumnsJson());
+                        ps.setBoolean(18, info.getShowTopbar() != null ? info.getShowTopbar() : true);
+                        ps.setString(19, info.getTopbarAnnouncementText());
+                        ps.setString(20, info.getTopbarAnnouncementUrl());
+                        ps.setString(21, info.getHeaderCtaText());
+                        ps.setString(22, info.getHeaderCtaUrl());
+                        ps.setBoolean(23, info.getShowHeaderSearch() != null ? info.getShowHeaderSearch() : true);
+                        ps.setBoolean(24, info.getShowThemeToggle() != null ? info.getShowThemeToggle() : true);
+                        ps.setBoolean(25, info.getShowLanguageSwitch() != null ? info.getShowLanguageSwitch() : true);
+                        ps.setString(26, info.getFooterCopyright());
+                        ps.setBoolean(27, info.getShowNewsletter() != null ? info.getShowNewsletter() : true);
+                        ps.setString(28, info.getNewsletterTitle());
+                        ps.setString(29, info.getNewsletterDesc());
+                        ps.setString(30, info.getFooterColumnsJson());
 
-                        ps.setTimestamp(30, Timestamp.valueOf(now));
-                        ps.setObject(31, info.getCreatedBy());
+                        ps.setTimestamp(31, Timestamp.valueOf(now));
+                        ps.setObject(32, info.getCreatedBy());
 
                         return ps;
                 }, keyHolder);
@@ -114,7 +115,7 @@ public class GeneralInfoRepositoryImpl
                 String sql = "UPDATE general_info SET " +
                                 "logo = ?, company_name = ?, website_name = ?, website_description = ?, email = ?, " +
                                 "facebook_link = ?, twitter_link = ?, instagram_link = ?, linkedin_link = ?, youtube_link = ?, zalo_link = ?, " +
-                                "company_phone_number = ?, address = ?, working_hours = ?, map_embed_url = ?, footer_links = ?, " +
+                                "company_phone_number = ?, address = ?, working_hours = ?, map_embed_url = ?, footer_name = ?, footer_links = ?, " +
                                 "show_topbar = ?, topbar_announcement_text = ?, topbar_announcement_url = ?, header_cta_text = ?, header_cta_url = ?, " +
                                 "show_header_search = ?, show_theme_toggle = ?, show_language_switch = ?, footer_copyright = ?, show_newsletter = ?, " +
                                 "newsletter_title = ?, newsletter_desc = ?, footer_columns_json = ?, updated_at = ?, updated_by = ? " +
@@ -141,6 +142,7 @@ public class GeneralInfoRepositoryImpl
                                 info.getAddress(),
                                 info.getWorkingHours(),
                                 info.getMapEmbedUrl(),
+                                info.getFooterName(),
                                 info.getFooterLinks(),
 
                                 info.getShowTopbar() != null ? info.getShowTopbar() : true,

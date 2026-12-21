@@ -63,6 +63,8 @@ public class ReqUpdateGeneralInfoDTO {
 
     private String mapEmbedUrl;
 
+    private String footerName;
+
     private String footerLinks;
 
     // Header customization
