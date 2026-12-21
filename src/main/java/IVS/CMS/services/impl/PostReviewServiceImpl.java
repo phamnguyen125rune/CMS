@@ -10,10 +10,10 @@ import IVS.CMS.domain.PostReview;
 import IVS.CMS.domain.Post;
 import IVS.CMS.domain.constants.PostStatusEnum;
 import IVS.CMS.services.dto.request.ReqPostReviewDTO;
-import IVS.CMS.services.dto.request.ReqPostReviewUpdateDTO;
 import IVS.CMS.services.dto.response.ResPostReviewDTO;
 import IVS.CMS.repositories.PostRepository;
 import IVS.CMS.repositories.PostReviewRepository;
+import IVS.CMS.security.PermissionService;
 import IVS.CMS.security.SecurityService;
 import IVS.CMS.services.PostReviewService;
 import IVS.CMS.services.error.BadRequestException;
@@ -29,6 +29,7 @@ public class PostReviewServiceImpl implements PostReviewService {
     private final PostReviewRepository postReviewRepository;
     private final PostRepository postRepository;
     private final org.springframework.context.ApplicationEventPublisher eventPublisher;
+    private final PermissionService permissionService;
 
     @Override
     @Transactional
@@ -37,6 +38,38 @@ public class PostReviewServiceImpl implements PostReviewService {
                 .orElseThrow(() -> new ResourceNotFoundException("Bài viết không tồn tại"));
 
         Long currentUserId = SecurityService.getCurrentUserId().orElse(null);
+        if (currentUserId == null) {
+            throw new ForbiddenException("Không xác định được người dùng kiểm duyệt.");
+        }
+        if (req.getAction() == null) {
+            throw new BadRequestException("Hành động kiểm duyệt không hợp lệ.");
+        }
+
+        String newStatus;
+        if (req.getAction() == IVS.CMS.domain.constants.PostReviewActionEnum.APPROVED) {
+            if (post.getStatus() != PostStatusEnum.PENDING) {
+                throw new BadRequestException("Chỉ bài viết đang chờ duyệt mới được duyệt.");
+            }
+            if (req.isPublishImmediately()) {
+                if (!permissionService.hasPermission("post", "UPDATE")) {
+                    throw new ForbiddenException("Bạn không có quyền xuất bản bài viết.");
+                }
+                newStatus = PostStatusEnum.PUBLISHED.name();
+            } else {
+                newStatus = PostStatusEnum.APPROVED.name();
+            }
+        } else if (req.getAction() == IVS.CMS.domain.constants.PostReviewActionEnum.REJECTED) {
+            if (req.getComment() == null || req.getComment().trim().isEmpty()) {
+                throw new BadRequestException("Vui lòng nhập lý do từ chối.");
+            }
+            if (post.getStatus() != PostStatusEnum.PENDING && post.getStatus() != PostStatusEnum.APPROVED) {
+                throw new BadRequestException(
+                        "Chỉ bài viết đang chờ duyệt hoặc đã duyệt nhưng chưa xuất bản mới được từ chối.");
+            }
+            newStatus = PostStatusEnum.REJECTED.name();
+        } else {
+            throw new BadRequestException("Hành động kiểm duyệt chỉ được là APPROVED hoặc REJECTED.");
+        }
 
         PostReview review = new PostReview();
         review.setPostId(postId);
@@ -47,24 +80,8 @@ public class PostReviewServiceImpl implements PostReviewService {
 
         PostReview savedReview = postReviewRepository.save(review);
 
-        String newStatus;
-        switch (req.getAction()) {
-            case APPROVED:
-                newStatus = PostStatusEnum.APPROVED.name();
-                break;
-            case PUBLISHED:
-                newStatus = PostStatusEnum.PUBLISHED.name();
-                break;
-            case REJECTED:
-                newStatus = PostStatusEnum.REJECTED.name();
-                break;
-            case UNPUBLISHED:
-                newStatus = PostStatusEnum.UNPUBLISHED.name();
-                break;
-            default:
-                newStatus = post.getStatus().name();
-        }
-        postRepository.updateStatus(postId, newStatus, currentUserId);
+        postRepository.updateStatus(postId, newStatus, null);
+        post.setStatus(PostStatusEnum.valueOf(newStatus));
 
         this.eventPublisher.publishEvent(new IVS.CMS.audit.events.AuditLogEvent(
                 currentUserId,
@@ -73,8 +90,18 @@ public class PostReviewServiceImpl implements PostReviewService {
                 "REVIEW_" + req.getAction().name(),
                 req,
                 savedReview,
-                200
-        ));
+                200));
+
+        if (PostStatusEnum.PUBLISHED.name().equals(newStatus)) {
+            this.eventPublisher.publishEvent(new IVS.CMS.audit.events.AuditLogEvent(
+                    currentUserId,
+                    "POST",
+                    postId,
+                    "PUBLISH",
+                    java.util.Map.of("publishImmediately", true),
+                    java.util.Map.of("postId", postId, "newStatus", PostStatusEnum.PUBLISHED.name()),
+                    200));
+        }
 
         return savedReview;
     }
@@ -86,44 +113,4 @@ public class PostReviewServiceImpl implements PostReviewService {
         return postReviewRepository.findDTOByPostId(postId);
     }
 
-    @Override
-    public PostReview getReviewById(long postId, long reviewId) {
-        PostReview review = postReviewRepository.findById(reviewId)
-                .orElseThrow(() -> new ResourceNotFoundException("Lượt đánh giá không tồn tại"));
-
-        if (review.getPostId() != postId) {
-            throw new BadRequestException("Lượt đánh giá này không thuộc về bài viết được yêu cầu");
-        }
-        return review;
-    }
-
-    @Override
-    @Transactional
-    public PostReview updateReview(long postId, long reviewId, ReqPostReviewUpdateDTO req) {
-        PostReview review = this.getReviewById(postId, reviewId);
-        Long currentUserId = SecurityService.getCurrentUserId().orElse(null);
-
-        if (currentUserId == null || !currentUserId.equals(review.getReviewerId())) {
-            throw new ForbiddenException("Bạn không có quyền sửa lượt đánh giá của người khác");
-        }
-
-        review.setComment(req.getComment());
-        review.setUpdatedAt(LocalDateTime.now());
-        review.setUpdatedBy(currentUserId);
-
-        return postReviewRepository.save(review);
-    }
-
-    @Override
-    @Transactional
-    public void deleteReview(long postId, long reviewId) {
-        PostReview review = this.getReviewById(postId, reviewId);
-        Long currentUserId = SecurityService.getCurrentUserId().orElse(null);
-
-        if (currentUserId == null || !currentUserId.equals(review.getReviewerId())) {
-            throw new ForbiddenException("Bạn không có quyền xóa lượt đánh giá của người khác");
-        }
-
-        postReviewRepository.delete(reviewId);
-    }
 }

@@ -1,6 +1,5 @@
 package IVS.CMS.controllers;
 
-import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -16,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import IVS.CMS.services.dto.request.ReqPostCreateDTO;
 import IVS.CMS.services.dto.request.ReqPostFilterDTO;
+import IVS.CMS.services.dto.request.ReqPostStatusDTO;
 import IVS.CMS.services.dto.request.ReqPostUpdateDTO;
 import IVS.CMS.services.dto.response.ResPostDTO;
 import IVS.CMS.services.dto.response.ResultPaginationDTO;
@@ -44,13 +44,13 @@ public class PostController {
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("@permissionService.hasPermission('post', 'VIEW')")
+    @PreAuthorize("@permissionService.hasPermission('post', 'VIEW') or @permissionService.hasPermission('post-review', 'VIEW')")
     public ResponseEntity<ResPostDTO> getPostById(@PathVariable("id") long id) {
         return ResponseEntity.ok(this.postService.getPostById(id));
     }
 
     @GetMapping
-    @PreAuthorize("@permissionService.hasPermission('post', 'VIEW')")
+    @PreAuthorize("@permissionService.hasPermission('post', 'VIEW') or @permissionService.hasPermission('post-review', 'VIEW')")
     public ResponseEntity<ResultPaginationDTO> getAllPosts(
             @ModelAttribute ReqPostFilterDTO filter,
             @RequestParam(value = "page", defaultValue = "1") int page,
@@ -69,9 +69,18 @@ public class PostController {
     @PreAuthorize("@permissionService.hasPermission('post', 'UPDATE')")
     public ResponseEntity<Void> changeStatus(
             @PathVariable("id") long id,
-            @RequestBody Map<String, String> body) {
-        String status = body.get("status");
-        this.postService.changeStatus(id, status);
+            @RequestBody ReqPostStatusDTO req) {
+        this.postService.changeStatus(id, req);
+        return ResponseEntity.ok().build();
+    }
+
+    @org.springframework.web.bind.annotation.PatchMapping("/{id}/allow-comments")
+    @PreAuthorize("@permissionService.hasPermission('post', 'UPDATE')")
+    public ResponseEntity<Void> updateAllowComments(
+            @PathVariable("id") long id,
+            @RequestBody java.util.Map<String, Boolean> body) {
+        boolean allowComments = Boolean.TRUE.equals(body.get("allowComments"));
+        this.postService.updateAllowComments(id, allowComments);
         return ResponseEntity.ok().build();
     }
 

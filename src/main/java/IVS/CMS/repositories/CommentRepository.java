@@ -14,5 +14,7 @@ public interface CommentRepository {
 
     void updateStatus(long commentId, String status, Long updatedBy);
 
-    List<ResCommentDTO> findFlatCommentsByPostId(long postId, String status);
+    List<ResCommentDTO> findFlatCommentsByPostId(long postId, String status, Long currentUserId);
+
+    List<ResCommentDTO> findAllComments(String status);
 }

@@ -2,7 +2,6 @@ package IVS.CMS.controllers;
 
 import IVS.CMS.domain.PostReview;
 import IVS.CMS.services.dto.request.ReqPostReviewDTO;
-import IVS.CMS.services.dto.request.ReqPostReviewUpdateDTO;
 import IVS.CMS.services.dto.response.ResPostReviewDTO;
 import IVS.CMS.services.PostReviewService;
 import jakarta.validation.Valid;
@@ -22,7 +21,7 @@ public class PostReviewController {
     private final PostReviewService postReviewService;
 
     @PostMapping
-    @PreAuthorize("@permissionService.hasPermission('post', 'CREATE')")
+    @PreAuthorize("@permissionService.hasPermission('post-review', 'VIEW') and @permissionService.hasPermission('post-review', 'CREATE')")
     public ResponseEntity<PostReview> reviewPost(
             @PathVariable("postId") long postId,
             @Valid @RequestBody ReqPostReviewDTO req) {
@@ -31,34 +30,9 @@ public class PostReviewController {
     }
 
     @GetMapping
-    @PreAuthorize("@permissionService.hasPermission('post', 'VIEW')")
+    @PreAuthorize("@permissionService.hasPermission('post-review', 'VIEW')")
     public ResponseEntity<List<ResPostReviewDTO>> getPostReviews(@PathVariable("postId") long postId) {
         return ResponseEntity.ok(this.postReviewService.getReviewsByPostId(postId));
     }
 
-    @GetMapping("/{reviewId}")
-    @PreAuthorize("@permissionService.hasPermission('post', 'VIEW')")
-    public ResponseEntity<PostReview> getReviewById(
-            @PathVariable("postId") long postId,
-            @PathVariable("reviewId") long reviewId) {
-        return ResponseEntity.ok(this.postReviewService.getReviewById(postId, reviewId));
-    }
-
-    @PutMapping("/{reviewId}")
-    @PreAuthorize("@permissionService.hasPermission('post', 'UPDATE')")
-    public ResponseEntity<PostReview> updateReview(
-            @PathVariable("postId") long postId,
-            @PathVariable("reviewId") long reviewId,
-            @Valid @RequestBody ReqPostReviewUpdateDTO req) {
-        return ResponseEntity.ok(this.postReviewService.updateReview(postId, reviewId, req));
-    }
-
-    @DeleteMapping("/{reviewId}")
-    @PreAuthorize("@permissionService.hasPermission('post', 'DELETE')")
-    public ResponseEntity<Void> deleteReview(
-            @PathVariable("postId") long postId,
-            @PathVariable("reviewId") long reviewId) {
-        this.postReviewService.deleteReview(postId, reviewId);
-        return ResponseEntity.noContent().build();
-    }
 }
