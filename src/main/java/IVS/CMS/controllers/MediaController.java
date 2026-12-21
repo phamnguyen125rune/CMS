@@ -42,7 +42,6 @@ public class MediaController {
     }
 
     @GetMapping("/{mediaId}/view")
-    @PreAuthorize("@permissionService.hasPermission('media', 'VIEW')")
     public ResponseEntity<Resource> viewMedia(
             @PathVariable("mediaId") long mediaId) {
         return mediaService.view(mediaId);

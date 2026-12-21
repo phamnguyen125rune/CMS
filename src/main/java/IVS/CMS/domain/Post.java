@@ -29,6 +29,8 @@ public class Post {
     private Long featuredMediaId;
 
     private PostStatusEnum status;
+    private String withdrawReason;
+    private Boolean allowComments = true;
     private Long categoryId;
 
     private LocalDateTime publishedAt;

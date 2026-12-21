@@ -2,6 +2,7 @@ package IVS.CMS.repositories.rowMapper;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.Locale;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.stereotype.Component;
@@ -19,7 +20,7 @@ public class PostReviewRowMapper implements RowMapper<PostReview> {
         review.setReviewerId(rs.getObject("reviewer_id", Long.class));
 
         if (rs.getString("action") != null) {
-            review.setAction(PostReviewActionEnum.valueOf(rs.getString("action").toUpperCase()));
+            review.setAction(PostReviewActionEnum.valueOf(rs.getString("action").toUpperCase(Locale.ROOT)));
         }
 
         review.setComment(rs.getString("comment"));
@@ -40,7 +41,8 @@ public class PostReviewRowMapper implements RowMapper<PostReview> {
                 .addValue("reviewId", review.getReviewId())
                 .addValue("postId", review.getPostId())
                 .addValue("reviewerId", review.getReviewerId())
-                .addValue("action", review.getAction() != null ? review.getAction().name().toLowerCase() : null)
+                .addValue("action",
+                        review.getAction() != null ? review.getAction().name().toLowerCase(Locale.ROOT) : null)
                 .addValue("comment", review.getComment())
                 .addValue("createdAt", review.getCreatedAt())
                 .addValue("updatedAt", review.getUpdatedAt())

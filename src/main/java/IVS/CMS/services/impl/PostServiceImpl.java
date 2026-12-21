@@ -2,6 +2,7 @@ package IVS.CMS.services.impl;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Locale;
 
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -10,17 +11,22 @@ import org.springframework.transaction.annotation.Transactional;
 
 import IVS.CMS.domain.PostCategory;
 import IVS.CMS.domain.Post;
+import IVS.CMS.domain.PostReview;
 import IVS.CMS.domain.User;
+import IVS.CMS.domain.constants.PostReviewActionEnum;
 import IVS.CMS.domain.constants.PostStatusEnum;
 import IVS.CMS.services.dto.request.ReqPostCreateDTO;
 import IVS.CMS.services.dto.request.ReqPostFilterDTO;
+import IVS.CMS.services.dto.request.ReqPostStatusDTO;
 import IVS.CMS.services.dto.request.ReqPostUpdateDTO;
 import IVS.CMS.services.dto.response.ResPostDTO;
 import IVS.CMS.services.dto.response.ResPostListDTO;
 import IVS.CMS.services.dto.response.ResultPaginationDTO;
 import IVS.CMS.repositories.PostCategoryRepository;
 import IVS.CMS.repositories.PostRepository;
+import IVS.CMS.repositories.PostReviewRepository;
 import IVS.CMS.repositories.UserRepository;
+import IVS.CMS.security.PermissionService;
 import IVS.CMS.security.SecurityService;
 import IVS.CMS.services.PostService;
 import IVS.CMS.services.mapper.PostMapper;
@@ -35,10 +41,12 @@ import lombok.RequiredArgsConstructor;
 public class PostServiceImpl implements PostService {
 
     private final PostRepository postRepository;
+    private final PostReviewRepository postReviewRepository;
     private final PostCategoryRepository categoryRepository;
     private final UserRepository userRepository;
     private final PostMapper postMapper;
     private final ApplicationEventPublisher eventPublisher;
+    private final PermissionService permissionService;
 
     @Override
     @Transactional
@@ -64,6 +72,7 @@ public class PostServiceImpl implements PostService {
         ResPostDTO resDTO = this.postMapper.postToResPostDTO(savedPost, category, authorName, ogImageUrl);
         resDTO.setTags(this.postRepository.getTagsByPostId(savedPost.getPostId()));
         resDTO.setMediaList(this.postRepository.getMediaByPostId(savedPost.getPostId()));
+        populateReviews(resDTO, savedPost.getPostId());
 
         Long currentUserId = SecurityService.getCurrentUserId().orElse(savedPost.getCreatedBy());
         this.eventPublisher.publishEvent(new AuditLogEvent(
@@ -84,6 +93,13 @@ public class PostServiceImpl implements PostService {
     public ResPostDTO updatePost(long id, ReqPostUpdateDTO req) {
         Post currentPost = this.postRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Bài viết không tồn tại"));
+
+        if (currentPost.getStatus() != PostStatusEnum.DRAFT
+                && currentPost.getStatus() != PostStatusEnum.REJECTED
+                && currentPost.getStatus() != PostStatusEnum.UNPUBLISHED) {
+            throw new BadRequestException(
+                    "Chỉ bài viết ở trạng thái DRAFT, REJECTED hoặc UNPUBLISHED mới được chỉnh sửa.");
+        }
 
         if (this.postRepository.existsBySlugForUpdate(id, req.getSlug())) {
             throw new BadRequestException("Đường dẫn (slug) '" + req.getSlug() + "' đã tồn tại");
@@ -107,12 +123,19 @@ public class PostServiceImpl implements PostService {
         if (tempPost.getIsFollowable() != null) {
             currentPost.setIsFollowable(tempPost.getIsFollowable());
         }
+        if (tempPost.getAllowComments() != null) {
+            currentPost.setAllowComments(tempPost.getAllowComments());
+        }
+        if (tempPost.getPublishedAt() != null) {
+            currentPost.setPublishedAt(tempPost.getPublishedAt());
+        }
         currentPost.setOgTitle(tempPost.getOgTitle());
         currentPost.setOgDescription(tempPost.getOgDescription());
         currentPost.setOgImageId(tempPost.getOgImageId());
         currentPost.setFeaturedMediaId(tempPost.getFeaturedMediaId());
 
-        if (currentPost.getStatus() == PostStatusEnum.REJECTED) {
+        if (currentPost.getStatus() == PostStatusEnum.REJECTED
+                || currentPost.getStatus() == PostStatusEnum.UNPUBLISHED) {
             currentPost.setStatus(PostStatusEnum.DRAFT);
         }
 
@@ -132,6 +155,7 @@ public class PostServiceImpl implements PostService {
         ResPostDTO resDTO = this.postMapper.postToResPostDTO(updatedPost, category, authorName, ogImageUrl);
         resDTO.setTags(this.postRepository.getTagsByPostId(id));
         resDTO.setMediaList(this.postRepository.getMediaByPostId(id));
+        populateReviews(resDTO, id);
 
         Long currentUserId = SecurityService.getCurrentUserId().orElse(null);
         this.eventPublisher.publishEvent(new AuditLogEvent(
@@ -163,6 +187,7 @@ public class PostServiceImpl implements PostService {
         ResPostDTO resDTO = this.postMapper.postToResPostDTO(post, category, authorName, ogImageUrl);
         resDTO.setTags(this.postRepository.getTagsByPostId(id));
         resDTO.setMediaList(this.postRepository.getMediaByPostId(id));
+        populateReviews(resDTO, id);
 
         return resDTO;
     }
@@ -206,7 +231,13 @@ public class PostServiceImpl implements PostService {
     public void deletePost(long id) {
         Post post = this.postRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Bài viết không tồn tại"));
-        this.postRepository.delete(post.getPostId());
+        if (post.getStatus() != PostStatusEnum.DRAFT
+                && post.getStatus() != PostStatusEnum.REJECTED
+                && post.getStatus() != PostStatusEnum.UNPUBLISHED) {
+            throw new BadRequestException(
+                    "Chỉ bài viết ở trạng thái DRAFT, REJECTED hoặc UNPUBLISHED mới được xóa.");
+        }
+        this.postRepository.updateStatus(post.getPostId(), PostStatusEnum.DELETED.name(), null);
 
         Long currentUserId = SecurityService.getCurrentUserId().orElse(null);
         this.eventPublisher.publishEvent(new AuditLogEvent(
@@ -222,37 +253,63 @@ public class PostServiceImpl implements PostService {
 
     @Override
     @Transactional
-    public void changeStatus(long id, String status) {
+    public void changeStatus(long id, ReqPostStatusDTO req) {
+        String status = req != null ? req.getStatus() : null;
+        String withdrawReason = req != null ? req.getWithdrawReason() : null;
+
         PostStatusEnum newStatus;
         try {
-            newStatus = PostStatusEnum.valueOf(status.trim().toUpperCase());
+            newStatus = PostStatusEnum.valueOf(status.trim().toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException | NullPointerException e) {
             throw new BadRequestException("Trạng thái bài viết không hợp lệ.");
-        }
-
-        if (newStatus == PostStatusEnum.APPROVED ||
-                newStatus == PostStatusEnum.REJECTED ||
-                newStatus == PostStatusEnum.UNPUBLISHED) {
-            throw new BadRequestException("Hành động bị lỗi. Vui lòng sử dụng tính năng Kiểm duyệt bài viết.");
         }
 
         Post post = this.postRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Bài viết không tồn tại"));
 
-        if (newStatus == PostStatusEnum.PUBLISHED) {
-            String currentStatus = String.valueOf(post.getStatus());
-            if (!PostStatusEnum.APPROVED.name().equals(currentStatus)) {
+        PostStatusEnum oldStatus = post.getStatus();
+        if (newStatus == PostStatusEnum.PENDING) {
+            if (oldStatus != PostStatusEnum.DRAFT
+                    && oldStatus != PostStatusEnum.REJECTED
+                    && oldStatus != PostStatusEnum.UNPUBLISHED) {
                 throw new BadRequestException(
-                        "Hành động bị lỗi. Chỉ đăng bài (công khai) đối với những bài viết đã được duyệt.");
+                        "Chỉ bài viết ở trạng thái DRAFT, REJECTED hoặc UNPUBLISHED mới được gửi duyệt.");
             }
-            if (post.getPublishedAt() == null) {
-                post.setPublishedAt(java.time.LocalDateTime.now());
-                this.postRepository.save(post);
+            PostReview pendingReview = new PostReview();
+            pendingReview.setPostId(id);
+            pendingReview.setReviewerId(SecurityService.getCurrentUserId().orElse(null));
+            pendingReview.setAction(PostReviewActionEnum.PENDING);
+            pendingReview.setCreatedAt(LocalDateTime.now());
+            this.postReviewRepository.save(pendingReview);
+        } else if (newStatus == PostStatusEnum.DRAFT) {
+            if (oldStatus != PostStatusEnum.PENDING) {
+                throw new BadRequestException("Chỉ bài viết đang chờ duyệt mới có thể rút về DRAFT.");
             }
+            if (withdrawReason == null || withdrawReason.trim().isEmpty()) {
+                throw new BadRequestException("Lý do rút bài viết không được để trống.");
+            }
+            withdrawReason = withdrawReason.trim();
+        } else if (newStatus == PostStatusEnum.PUBLISHED) {
+            requirePublishingPermission();
+            if (oldStatus != PostStatusEnum.APPROVED) {
+                throw new BadRequestException("Chỉ bài viết đã được duyệt mới được xuất bản.");
+            }
+        } else if (newStatus == PostStatusEnum.UNPUBLISHED) {
+            requirePublishingPermission();
+            if (oldStatus != PostStatusEnum.PUBLISHED) {
+                throw new BadRequestException("Chỉ bài viết đang xuất bản mới được ngừng xuất bản.");
+            }
+        } else {
+            throw new BadRequestException(
+                    "Chỉ được chuyển bài viết sang DRAFT, PENDING, PUBLISHED hoặc UNPUBLISHED qua API này.");
         }
 
         Long updatedBy = SecurityService.getCurrentUserId().orElse(null);
-        this.postRepository.updateStatus(post.getPostId(), newStatus.name(), updatedBy);
+        this.postRepository.updateStatus(post.getPostId(), newStatus.name(), withdrawReason);
+        post.setStatus(newStatus);
+        if (newStatus == PostStatusEnum.DRAFT && oldStatus == PostStatusEnum.PENDING) {
+            post.setWithdrawReason(withdrawReason);
+        }
 
         this.eventPublisher.publishEvent(new AuditLogEvent(
                 updatedBy,
@@ -262,8 +319,12 @@ public class PostServiceImpl implements PostService {
                 java.util.Map.of("status", status),
                 java.util.Map.of(
                         "postId", id,
-                        "oldStatus", post.getStatus() != null ? post.getStatus().name() : "N/A",
+                        "oldStatus", oldStatus != null ? oldStatus.name() : "N/A",
                         "newStatus", newStatus.name(),
+                        "withdrawReason", newStatus == PostStatusEnum.DRAFT
+                                && oldStatus == PostStatusEnum.PENDING
+                                ? (withdrawReason != null ? withdrawReason : "")
+                                : "",
                         "message", "Cập nhật trạng thái bài viết thành công"
                 ),
                 200
@@ -273,8 +334,8 @@ public class PostServiceImpl implements PostService {
     @Override
     @Transactional(readOnly = true)
     public ResPostDTO getPostBySlug(String slug) {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        boolean isStaff = auth != null && auth.isAuthenticated() && !auth.getPrincipal().equals("anonymousUser");
+        boolean isStaff = this.permissionService.hasPermission("post", "VIEW")
+                || this.permissionService.hasPermission("post-review", "VIEW");
 
         Post post;
         if (isStaff) {
@@ -296,6 +357,9 @@ public class PostServiceImpl implements PostService {
         ResPostDTO resDTO = this.postMapper.postToResPostDTO(post, category, authorName, ogImageUrl);
         resDTO.setTags(this.postRepository.getTagsByPostId(post.getPostId()));
         resDTO.setMediaList(this.postRepository.getMediaByPostId(post.getPostId()));
+        if (isStaff) {
+            populateReviews(resDTO, post.getPostId());
+        }
 
         return resDTO;
     }
@@ -319,6 +383,31 @@ public class PostServiceImpl implements PostService {
         return resDTO;
     }
 
+    private void populateReviews(ResPostDTO resDTO, long postId) {
+        List<IVS.CMS.services.dto.response.ResPostReviewDTO> reviews =
+                this.postReviewRepository.findDTOByPostId(postId);
+        resDTO.setReviews(reviews);
+        resDTO.setLatestReview(reviews.isEmpty() ? null : reviews.get(0));
+        reviews.stream()
+                .filter(review -> review.getAction() == PostReviewActionEnum.APPROVED)
+                .findFirst()
+                .ifPresent(review -> resDTO.setApprovedBy(
+                        new ResPostDTO.AuthorInfo(review.getReviewerId(), review.getReviewerName())));
+        this.postRepository.findById(postId).ifPresent(post -> {
+            if (post.getUpdatedBy() != null) {
+                resDTO.setUpdatedBy(new ResPostDTO.AuthorInfo(
+                        post.getUpdatedBy(),
+                        getAuthorName(post.getUpdatedBy())));
+            }
+        });
+    }
+
+    private void requirePublishingPermission() {
+        if (!this.permissionService.hasPermission("post", "UPDATE")) {
+            throw new IVS.CMS.services.error.ForbiddenException("Bạn không có quyền xuất bản bài viết.");
+        }
+    }
+
     private String getAuthorName(Long userId) {
         if (userId == null)
             return "System";
@@ -333,5 +422,13 @@ public class PostServiceImpl implements PostService {
             return "/api/v1/media/" + post.getFeaturedMediaId() + "/view";
         }
         return null;
+    }
+
+    @Override
+    @Transactional
+    public void updateAllowComments(long id, boolean allowComments) {
+        postRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Bài viết không tồn tại"));
+        postRepository.updateAllowComments(id, allowComments);
     }
 }

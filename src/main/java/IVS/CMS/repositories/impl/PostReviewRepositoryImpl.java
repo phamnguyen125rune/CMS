@@ -2,7 +2,7 @@
 package IVS.CMS.repositories.impl;
 
 import java.util.List;
-import java.util.Optional;
+import java.util.Locale;
 
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -28,36 +28,16 @@ public class PostReviewRepositoryImpl implements PostReviewRepository {
 
     @Override
     public PostReview save(PostReview postReview) {
-        if (postReview.getReviewId() == null || postReview.getReviewId() == 0) {
-            String sql = """
-                        INSERT INTO post_reviews (post_id, reviewer_id, action, comment, created_at, updated_at, updated_by)
-                        VALUES (:postId, :reviewerId, :action, :comment, :createdAt, :updatedAt, :updatedBy)
-                    """;
-            KeyHolder keyHolder = new GeneratedKeyHolder();
-            jdbcTemplate.update(sql, mapperDb.toParams(postReview), keyHolder, new String[] { "review_id" });
-            if (keyHolder.getKey() != null) {
-                postReview.setReviewId(keyHolder.getKey().longValue());
-            }
-        } else {
-            String sql = """
-                        UPDATE post_reviews
-                        SET post_id = :postId,
-                            reviewer_id = :reviewerId,
-                            action = :action,
-                            comment = :comment,
-                            updated_at = :updatedAt,
-                            updated_by = :updatedBy
-                        WHERE review_id = :reviewId
-                    """;
-            jdbcTemplate.update(sql, mapperDb.toParams(postReview));
+        String sql = """
+                    INSERT INTO post_reviews (post_id, reviewer_id, action, comment, created_at, updated_at, updated_by)
+                    VALUES (:postId, :reviewerId, :action, :comment, :createdAt, :updatedAt, :updatedBy)
+                """;
+        KeyHolder keyHolder = new GeneratedKeyHolder();
+        jdbcTemplate.update(sql, mapperDb.toParams(postReview), keyHolder, new String[] { "review_id" });
+        if (keyHolder.getKey() != null) {
+            postReview.setReviewId(keyHolder.getKey().longValue());
         }
         return postReview;
-    }
-
-    @Override
-    public Optional<PostReview> findById(long reviewId) {
-        String sql = "SELECT * FROM post_reviews WHERE review_id = :reviewId";
-        return jdbcTemplate.query(sql, new MapSqlParameterSource("reviewId", reviewId), mapperDb).stream().findFirst();
     }
 
     @Override
@@ -67,7 +47,7 @@ public class PostReviewRepositoryImpl implements PostReviewRepository {
                 FROM post_reviews pr
                 LEFT JOIN users u ON pr.reviewer_id = u.user_id
                 WHERE pr.post_id = :postId
-                ORDER BY pr.created_at DESC
+                ORDER BY pr.created_at DESC, pr.review_id DESC
                 """;
 
         return jdbcTemplate.query(sql, new MapSqlParameterSource("postId", postId), (rs, rowNum) -> {
@@ -77,7 +57,8 @@ public class PostReviewRepositoryImpl implements PostReviewRepository {
 
             if (rs.getString("action") != null) {
                 dto.setAction(
-                        IVS.CMS.domain.constants.PostReviewActionEnum.valueOf(rs.getString("action").toUpperCase()));
+                        IVS.CMS.domain.constants.PostReviewActionEnum.valueOf(
+                                rs.getString("action").toUpperCase(Locale.ROOT)));
             }
             dto.setComment(rs.getString("comment"));
             if (rs.getTimestamp("created_at") != null) {
@@ -89,6 +70,8 @@ public class PostReviewRepositoryImpl implements PostReviewRepository {
 
             Long reviewerId = rs.getObject("reviewer_id", Long.class);
             if (reviewerId != null) {
+                dto.setReviewerId(reviewerId);
+                dto.setReviewerName(rs.getString("full_name"));
                 dto.setReviewer(new ResPostReviewDTO.ReviewerInfo(
                         reviewerId,
                         rs.getString("full_name"),
@@ -99,9 +82,4 @@ public class PostReviewRepositoryImpl implements PostReviewRepository {
         });
     }
 
-    @Override
-    public void delete(long reviewId) {
-        String sql = "DELETE FROM post_reviews WHERE review_id = :reviewId";
-        jdbcTemplate.update(sql, new MapSqlParameterSource("reviewId", reviewId));
-    }
 }
