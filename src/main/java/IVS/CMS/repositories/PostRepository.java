@@ -40,4 +40,6 @@ public interface PostRepository {
     Optional<Post> findBySlug(String slug);
 
     Optional<Post> findBySlugAndStatus(String slug, PostStatusEnum status);
+
+    void updateAllowComments(long id, boolean allowComments);
 }

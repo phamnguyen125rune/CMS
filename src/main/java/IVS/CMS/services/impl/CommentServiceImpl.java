@@ -13,6 +13,7 @@ import IVS.CMS.repositories.CommentRepository;
 import IVS.CMS.repositories.PostRepository;
 import IVS.CMS.security.SecurityService;
 import IVS.CMS.services.CommentService;
+import IVS.CMS.services.SpamFilterService;
 import IVS.CMS.services.dto.request.ReqCommentCreateDTO;
 import IVS.CMS.services.dto.request.ReqCommentUpdateDTO;
 import IVS.CMS.services.dto.response.ResCommentDTO;
@@ -28,6 +29,7 @@ public class CommentServiceImpl implements CommentService {
     private final CommentRepository commentRepository;
     private final PostRepository postRepository;
     private final IVS.CMS.security.PermissionService permissionService;
+    private final SpamFilterService spamFilterService;
 
     @Override
     @Transactional
@@ -53,12 +55,19 @@ public class CommentServiceImpl implements CommentService {
         boolean isModerator = permissionService.hasPermission("post", "UPDATE")
                 || permissionService.hasPermission("post-review", "CREATE");
 
+        if (!isModerator) {
+            spamFilterService.checkRateLimit(currentUserId);
+        }
+
+        SpamFilterService.SpamCheckResult spamCheck = spamFilterService.evaluate(req.getCommentText());
+        String finalStatus = isModerator ? "approved" : (spamCheck.isSpam() ? "spam" : "pending");
+
         Comment comment = new Comment();
         comment.setPostId(req.getPostId());
         comment.setParentId(req.getParentId());
-        comment.setCommentText(req.getCommentText());
+        comment.setCommentText(spamCheck.getProcessedText());
         comment.setImageUrl(req.getImageUrl());
-        comment.setStatus(isModerator ? "approved" : "pending");
+        comment.setStatus(finalStatus);
         comment.setCreatedBy(currentUserId);
         comment.setUpdatedBy(currentUserId);
 
@@ -117,6 +126,33 @@ public class CommentServiceImpl implements CommentService {
                 .orElseThrow(() -> new ResourceNotFoundException("Bình luận không tồn tại"));
 
         commentRepository.updateStatus(commentId, status, currentUserId);
+    }
+
+    @Override
+    @Transactional
+    public void bulkChangeStatus(List<Long> commentIds, String status) {
+        if (commentIds == null || commentIds.isEmpty()) {
+            return;
+        }
+        for (Long id : commentIds) {
+            if (id != null) {
+                changeStatus(id, status);
+            }
+        }
+    }
+
+    @Override
+    public List<ResCommentDTO> getCommentTreeByPostId(long postId, String status, int page, int size) {
+        List<ResCommentDTO> tree = getCommentTreeByPostId(postId, status);
+        if (size > 0 && page >= 0) {
+            int fromIndex = page * size;
+            if (fromIndex >= tree.size()) {
+                return List.of();
+            }
+            int toIndex = Math.min(fromIndex + size, tree.size());
+            return tree.subList(fromIndex, toIndex);
+        }
+        return tree;
     }
 
     @Override

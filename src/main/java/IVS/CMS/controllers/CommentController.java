@@ -34,13 +34,15 @@ public class CommentController {
     @GetMapping("/posts/{postId}/comments")
     public ResponseEntity<List<ResCommentDTO>> getPostComments(
             @PathVariable("postId") long postId,
-            @RequestParam(value = "status", defaultValue = "approved") String status) {
+            @RequestParam(value = "status", defaultValue = "approved") String status,
+            @RequestParam(value = "page", defaultValue = "0") int page,
+            @RequestParam(value = "size", defaultValue = "0") int size) {
         if (!"approved".equalsIgnoreCase(status)
                 && !permissionService.hasPermission("post", "UPDATE")
                 && !permissionService.hasPermission("post-review", "VIEW")) {
             throw new IVS.CMS.services.error.ForbiddenException("Bạn không có quyền xem bình luận chưa duyệt");
         }
-        return ResponseEntity.ok(commentService.getCommentTreeByPostId(postId, status));
+        return ResponseEntity.ok(commentService.getCommentTreeByPostId(postId, status, page, size));
     }
 
     @GetMapping("/comments")
@@ -74,6 +76,21 @@ public class CommentController {
             @PathVariable("id") long id,
             @RequestBody Map<String, String> body) {
         commentService.changeStatus(id, body.get("status"));
+        return ResponseEntity.ok().build();
+    }
+
+    @PostMapping("/comments/bulk-status")
+    @PreAuthorize("@permissionService.hasPermission('post', 'UPDATE')")
+    public ResponseEntity<Void> bulkChangeStatus(@RequestBody Map<String, Object> body) {
+        Object rawIds = body.get("ids");
+        String status = body.get("status") != null ? String.valueOf(body.get("status")) : "";
+        if (rawIds instanceof List<?> rawList) {
+            List<Long> ids = rawList.stream()
+                    .filter(Number.class::isInstance)
+                    .map(item -> ((Number) item).longValue())
+                    .toList();
+            commentService.bulkChangeStatus(ids, status);
+        }
         return ResponseEntity.ok().build();
     }
 }

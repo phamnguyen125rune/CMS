@@ -74,6 +74,16 @@ public class PostController {
         return ResponseEntity.ok().build();
     }
 
+    @org.springframework.web.bind.annotation.PatchMapping("/{id}/allow-comments")
+    @PreAuthorize("@permissionService.hasPermission('post', 'UPDATE')")
+    public ResponseEntity<Void> updateAllowComments(
+            @PathVariable("id") long id,
+            @RequestBody java.util.Map<String, Boolean> body) {
+        boolean allowComments = Boolean.TRUE.equals(body.get("allowComments"));
+        this.postService.updateAllowComments(id, allowComments);
+        return ResponseEntity.ok().build();
+    }
+
     @GetMapping("/slug/{slug}")
     public ResponseEntity<ResPostDTO> getPostBySlug(@PathVariable("slug") String slug) {
         return ResponseEntity.ok(this.postService.getPostBySlug(slug));

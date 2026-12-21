@@ -340,4 +340,11 @@ public class PostRepositoryImpl implements PostRepository {
                 .addValue("status", status.name().toLowerCase(Locale.ROOT));
         return jdbcTemplate.query(sql, params, mapperDb).stream().findFirst();
     }
+
+    @Override
+    public void updateAllowComments(long id, boolean allowComments) {
+        jdbcTemplate.update(
+                "UPDATE posts SET allow_comments = :allowComments WHERE post_id = :id",
+                java.util.Map.of("allowComments", allowComments, "id", id));
+    }
 }

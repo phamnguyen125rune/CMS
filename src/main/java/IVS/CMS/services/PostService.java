@@ -22,6 +22,8 @@ public interface PostService {
 
     void changeStatus(long id, ReqPostStatusDTO req);
 
+    void updateAllowComments(long id, boolean allowComments);
+
     ResPostDTO getPostBySlug(String slug);
 
     ResPostDTO getPublicPostBySlug(String slug);

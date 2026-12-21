@@ -22,8 +22,13 @@ public class CommentRepositoryImpl implements CommentRepository {
     public Comment save(Comment comment) {
         if (comment.getCommentId() == null || comment.getCommentId() == 0) {
             String sql = """
-                    INSERT INTO comments (post_id, parent_id, comment_text, image_url, status, created_at, created_by, updated_at, updated_by)
-                    VALUES (:postId, :parentId, :commentText, :imageUrl, :status, NOW(6), :createdBy, NOW(6), :updatedBy)
+                    INSERT INTO comments (post_id, parent_id, comment_text, image_url, status, moderated_by, moderated_at, created_at, created_by, updated_at, updated_by)
+                    VALUES (
+                        :postId, :parentId, :commentText, :imageUrl, :status,
+                        CASE WHEN :status = 'approved' THEN :createdBy ELSE NULL END,
+                        CASE WHEN :status = 'approved' THEN NOW(6) ELSE NULL END,
+                        NOW(6), :createdBy, NOW(6), :updatedBy
+                    )
                     """;
             KeyHolder keyHolder = new GeneratedKeyHolder();
             MapSqlParameterSource params = new MapSqlParameterSource()
@@ -84,7 +89,7 @@ public class CommentRepositoryImpl implements CommentRepository {
     public void updateStatus(long commentId, String status, Long updatedBy) {
         String sql = """
                 UPDATE comments
-                SET status = :status, updated_at = NOW(6), updated_by = :updatedBy
+                SET status = :status, moderated_by = :updatedBy, moderated_at = NOW(6), updated_at = NOW(6), updated_by = :updatedBy
                 WHERE comment_id = :commentId
                 """;
         MapSqlParameterSource params = new MapSqlParameterSource()

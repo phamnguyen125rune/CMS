@@ -423,4 +423,12 @@ public class PostServiceImpl implements PostService {
         }
         return null;
     }
+
+    @Override
+    @Transactional
+    public void updateAllowComments(long id, boolean allowComments) {
+        postRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Bài viết không tồn tại"));
+        postRepository.updateAllowComments(id, allowComments);
+    }
 }
