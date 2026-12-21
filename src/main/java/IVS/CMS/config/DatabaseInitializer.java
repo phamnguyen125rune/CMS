@@ -98,7 +98,8 @@ public class DatabaseInitializer {
                 "show_newsletter BOOLEAN NOT NULL DEFAULT TRUE",
                 "newsletter_title VARCHAR(255)",
                 "newsletter_desc VARCHAR(255)",
-                "footer_columns_json JSON"
+                "footer_columns_json JSON",
+                "footer_name TEXT(65535)"
         };
         ensureTableColumns("general_info", columns);
     }
@@ -485,6 +486,7 @@ public class DatabaseInitializer {
                 linkedin_link VARCHAR(255),
                 youtube_link VARCHAR(255),
                 zalo_link VARCHAR(255),
+                footer_name TEXT(65535),
                 footer_links TEXT(65535),
                 created_at DATETIME(6),
                 created_by INTEGER UNSIGNED,
