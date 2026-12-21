@@ -129,4 +129,11 @@ public class UserController {
         String avatarUrl = this.userService.uploadMyAvatar(file);
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("avatarUrl", avatarUrl));
     }
+
+    @DeleteMapping("/avatar")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<Void> removeMyAvatar() {
+        this.userService.removeMyAvatar();
+        return ResponseEntity.noContent().build();
+    }
 }

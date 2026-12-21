@@ -100,6 +100,9 @@ public class GeneralInfoServiceImpl implements GeneralInfoService {
         info.setMapEmbedUrl(
                 trimToNull(dto.getMapEmbedUrl()));
 
+        info.setFooterName(
+                trimToNull(dto.getFooterName()));
+
         info.setFooterLinks(
                 trimToNull(dto.getFooterLinks()));
 

@@ -24,6 +24,7 @@ public class FormDetailRowMapper implements RowMapper<FormDetail> {
         formDetail.setMessage(rs.getString("message"));
         formDetail.setStatus(rs.getString("status"));
         formDetail.setReplyMessage(rs.getString("reply_message"));
+        formDetail.setReplyImageUrl(rs.getString("reply_image_url"));
 
         // Map 3 cột Gmail mới
         formDetail.setGmailMessageId(rs.getString("gmail_message_id"));

@@ -3,16 +3,15 @@ package IVS.CMS.controllers;
 import IVS.CMS.domain.FormDetail;
 import IVS.CMS.services.FormDetailService;
 import IVS.CMS.services.dto.request.ReqCreateFormDetailDTO;
-import IVS.CMS.services.dto.request.ReqReplyFormDetailDTO;
 import IVS.CMS.services.dto.response.PaginationResponseDTO;
 import IVS.CMS.services.dto.response.RestResponse;
 import jakarta.validation.Valid;
 
-import java.util.Map;
-
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -64,20 +63,6 @@ public class FormDetailController {
         return ResponseEntity.ok(response);
     }
 
-    // Admin endpoint: Phản hồi form liên hệ
-    @PostMapping("/{id}/reply")
-    @PreAuthorize("@permissionService.hasPermission('contact', 'UPDATE')")
-    public ResponseEntity<RestResponse<FormDetail>> replyFormDetail(
-            @PathVariable("id") Long id,
-            @Valid @RequestBody ReqReplyFormDetailDTO dto) {
-        FormDetail formDetail = formDetailService.replyFormDetail(id, dto);
-        RestResponse<FormDetail> response = new RestResponse<>();
-        response.setStatusCode(HttpStatus.OK.value());
-        response.setMessage("Gửi phản hồi thành công");
-        response.setData(formDetail);
-        return ResponseEntity.ok(response);
-    }
-
     // Admin endpoint: Xóa form liên hệ
     @DeleteMapping("/{id}")
     @PreAuthorize("@permissionService.hasPermission('contact', 'DELETE')")
@@ -89,15 +74,13 @@ public class FormDetailController {
         return ResponseEntity.ok(response);
     }
 
-    @PatchMapping("/{id}/status")
+    @PatchMapping(value = "/{id}/status", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("@permissionService.hasPermission('contact', 'UPDATE')")
     public ResponseEntity<RestResponse<FormDetail>> updateStatus(
             @PathVariable("id") Long id,
-            @RequestBody Map<String, String> body) {
-        String status = body.get("status");
-
-        // Gọi hàm update từ Service (Đã được viết sẵn từ trước)
-        FormDetail formDetail = formDetailService.updateFormDetailStatus(id, status);
+            @RequestParam("status") String status,
+            @RequestParam(value = "file", required = false) MultipartFile replyImage) {
+        FormDetail formDetail = formDetailService.updateFormDetailStatus(id, status, replyImage);
 
         RestResponse<FormDetail> response = new RestResponse<>();
         response.setStatusCode(HttpStatus.OK.value());

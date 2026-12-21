@@ -462,6 +462,22 @@ public class UserServiceImpl implements UserService {
 
     @Override
     @Transactional
+    public void removeMyAvatar() {
+        String email = SecurityService.getCurrentUserLogin()
+                .orElseThrow(() -> new BadRequestException("Bạn chưa đăng nhập"));
+        User user = this.userRepository.findByEmail(email);
+        if (user == null) {
+            throw new ResourceNotFoundException("Không tìm thấy người dùng hiện tại");
+        }
+        if (user.getAvatarUrl() != null && !user.getAvatarUrl().isEmpty()) {
+            this.fileUploadService.deleteAvatar(user.getAvatarUrl());
+            user.setAvatarUrl("");
+            this.userRepository.save(user);
+        }
+    }
+
+    @Override
+    @Transactional
     public String uploadUserAvatar(long id, MultipartFile file) {
         User user = this.userRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng"));

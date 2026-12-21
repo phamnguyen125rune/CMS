@@ -4,18 +4,19 @@ import IVS.CMS.config.PaginationConfig;
 import IVS.CMS.domain.FormDetail;
 import IVS.CMS.domain.PageQuery;
 import IVS.CMS.services.dto.request.ReqCreateFormDetailDTO;
-import IVS.CMS.services.dto.request.ReqReplyFormDetailDTO;
 import IVS.CMS.services.dto.response.PaginationResponseDTO;
 import IVS.CMS.repositories.FormDetailRepository;
+import IVS.CMS.services.FileUploadService;
 import IVS.CMS.services.FormDetailService;
 import IVS.CMS.services.GmailService;
 import com.google.api.services.gmail.model.Message;
 import jakarta.mail.internet.MimeMessage;
+import IVS.CMS.services.error.BadRequestException;
+import org.springframework.web.multipart.MultipartFile;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
-import java.time.LocalDateTime;
 import java.util.List;
 
 @Service
@@ -25,14 +26,17 @@ public class FormDetailServiceImpl implements FormDetailService {
 
     private final FormDetailRepository formDetailRepository;
     private final GmailService gmailService;
+    private final FileUploadService fileUploadService;
     private final PaginationConfig paginationConfig;
 
     public FormDetailServiceImpl(
             FormDetailRepository formDetailRepository,
             GmailService gmailService,
+            FileUploadService fileUploadService,
             PaginationConfig paginationConfig) {
         this.formDetailRepository = formDetailRepository;
         this.gmailService = gmailService;
+        this.fileUploadService = fileUploadService;
         this.paginationConfig = paginationConfig;
     }
 
@@ -57,8 +61,9 @@ public class FormDetailServiceImpl implements FormDetailService {
 
         // Tự động chuyển status khi nhân viên click xem chi tiết form
         if ("new".equalsIgnoreCase(formDetail.getStatus())) {
-            formDetailRepository.updateStatus(id, "read");
+            formDetailRepository.updateStatus(id, "read", null);
             formDetail.setStatus("read");
+            formDetail.setRepliedAt(null);
         }
 
         return formDetail;
@@ -84,67 +89,24 @@ public class FormDetailServiceImpl implements FormDetailService {
     }
 
     @Override
-    public FormDetail replyFormDetail(Long id, ReqReplyFormDetailDTO dto) {
-        FormDetail formDetail = formDetailRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Không tìm thấy Form với ID: " + id));
-
-        String gmailMessageId = null;
-        String gmailThreadId = formDetail.getGmailThreadId();
-
-        try {
-            // Xác định subject phản hồi
-            String subject = formDetail.getFormCode() != null 
-                    ? "Phản hồi yêu cầu #" + formDetail.getFormCode() 
-                    : "Phản hồi yêu cầu tư vấn";
-
-            // Gọi Gmail API gửi mail (tự giữ thread nếu đã có threadId)
-            Message sentMessage = gmailService.sendReplyEmail(
-                    formDetail.getEmail(),
-                    subject,
-                    dto.getReplyMessage(),
-                    formDetail.getGmailThreadId(),
-                    formDetail.getGmailMessageId()
-            );
-
-            if (sentMessage != null) {
-                gmailMessageId = sentMessage.getId();
-                gmailThreadId = sentMessage.getThreadId();
-            }
-        } catch (Exception e) {
-            log.error("Failed to send Gmail reply for formDetailId={}: {}", id, e.getMessage(), e);
-            throw new RuntimeException("Lỗi khi gửi email phản hồi qua Gmail API: " + e.getMessage(), e);
+    public FormDetail updateFormDetailStatus(Long id, String status, MultipartFile replyImage) {
+        String normalizedStatus = status == null ? "" : status.trim().toLowerCase();
+        if (!List.of("new", "read", "replied").contains(normalizedStatus)) {
+            throw new BadRequestException("Trạng thái phải là new, read hoặc replied");
+        }
+        if (replyImage != null && !replyImage.isEmpty() && !"replied".equals(normalizedStatus)) {
+            throw new BadRequestException("Chỉ có thể đính kèm ảnh khi chuyển sang trạng thái replied");
         }
 
-        LocalDateTime now = LocalDateTime.now();
-
-        // Cập nhật database với đầy đủ thông tin reply và mã thread Gmail
-        formDetailRepository.updateReply(
-                id, 
-                dto.getReplyMessage(), 
-                "replied", 
-                gmailMessageId, 
-                gmailThreadId, 
-                now
-        );
-
-        formDetail.setReplyMessage(dto.getReplyMessage());
-        formDetail.setStatus("replied");
-        formDetail.setGmailMessageId(gmailMessageId);
-        formDetail.setGmailThreadId(gmailThreadId);
-        formDetail.setRepliedAt(now);
-
-        return formDetail;
-    }
-
-    @Override
-    public FormDetail updateFormDetailStatus(Long id, String status) {
-        FormDetail formDetail = formDetailRepository.findById(id)
+        formDetailRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy Form với ID: " + id));
 
-        formDetailRepository.updateStatus(id, status);
-        formDetail.setStatus(status);
-
-        return formDetail;
+        String replyImageUrl = replyImage != null && !replyImage.isEmpty()
+                ? fileUploadService.uploadReplyImage(replyImage)
+                : null;
+        formDetailRepository.updateStatus(id, normalizedStatus, replyImageUrl);
+        return formDetailRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Không tìm thấy Form với ID: " + id));
     }
 
     @Override

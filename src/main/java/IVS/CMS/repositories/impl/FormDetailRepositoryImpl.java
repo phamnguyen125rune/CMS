@@ -125,23 +125,11 @@ public class FormDetailRepositoryImpl implements FormDetailRepository {
     }
 
     @Override
-    public void updateStatus(Long id, String status) {
-        String sql = "UPDATE form_details SET status = ? WHERE form_id = ?";
-        jdbcTemplate.update(sql, status, id);
-    }
-
-    @Override
-    public void updateReply(Long id, String replyMessage, String status, String gmailMessageId, String gmailThreadId, LocalDateTime repliedAt) {
-        String sql = "UPDATE form_details SET reply_message = ?, status = ?, gmail_message_id = ?, gmail_thread_id = ?, replied_at = ? WHERE form_id = ?";
-        jdbcTemplate.update(
-                sql,
-                replyMessage,
-                status,
-                gmailMessageId,
-                gmailThreadId,
-                repliedAt != null ? Timestamp.valueOf(repliedAt) : null,
-                id
-        );
+    public void updateStatus(Long id, String status, String replyImageUrl) {
+        String sql = "UPDATE form_details SET status = ?, reply_image_url = COALESCE(?, reply_image_url), " +
+                "replied_at = CASE WHEN ? = 'replied' THEN COALESCE(replied_at, ?) ELSE NULL END WHERE form_id = ?";
+        LocalDateTime now = LocalDateTime.now();
+        jdbcTemplate.update(sql, status, replyImageUrl, status, Timestamp.valueOf(now), id);
     }
 
     @Override

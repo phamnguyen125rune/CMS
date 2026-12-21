@@ -54,6 +54,8 @@ public interface UserService {
 
     String uploadMyAvatar(MultipartFile file);
 
+    void removeMyAvatar();
+
     String uploadUserAvatar(long id, MultipartFile file);
 
     ResUserDTO getMyProfile();

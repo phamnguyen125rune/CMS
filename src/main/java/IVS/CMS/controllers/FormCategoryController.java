@@ -6,8 +6,6 @@ import IVS.CMS.services.dto.request.ReqCreateFormCategoryDTO;
 import IVS.CMS.services.dto.request.ReqUpdateFormCategoryDTO;
 import IVS.CMS.services.dto.response.RestResponse;
 import jakarta.validation.Valid;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -18,8 +16,6 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/form-categories")
 public class FormCategoryController {
-
-    private static final Logger log = LoggerFactory.getLogger(FormCategoryController.class);
 
     private final FormCategoryService formCategoryService;
 
@@ -32,6 +28,8 @@ public class FormCategoryController {
     public ResponseEntity<RestResponse<FormCategory>> createCategory(@Valid @RequestBody ReqCreateFormCategoryDTO dto) {
         FormCategory category = formCategoryService.createCategory(dto);
         RestResponse<FormCategory> response = new RestResponse<>();
+        response.setStatusCode(HttpStatus.CREATED.value());
+        response.setMessage("Tạo danh mục biểu mẫu thành công");
         response.setData(category);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
@@ -43,15 +41,18 @@ public class FormCategoryController {
             @Valid @RequestBody ReqUpdateFormCategoryDTO dto) {
         FormCategory category = formCategoryService.updateCategory(id, dto);
         RestResponse<FormCategory> response = new RestResponse<>();
+        response.setStatusCode(HttpStatus.OK.value());
+        response.setMessage("Cập nhật danh mục biểu mẫu thành công");
         response.setData(category);
         return ResponseEntity.ok(response);
     }
 
     @GetMapping
-    @PreAuthorize("@permissionService.hasPermission('contact', 'VIEW')")
     public ResponseEntity<RestResponse<List<FormCategory>>> getAllCategories() {
         List<FormCategory> categories = formCategoryService.getAllCategories();
         RestResponse<List<FormCategory>> response = new RestResponse<>();
+        response.setStatusCode(HttpStatus.OK.value());
+        response.setMessage("Lấy danh sách danh mục biểu mẫu thành công");
         response.setData(categories);
         return ResponseEntity.ok(response);
     }
@@ -61,6 +62,8 @@ public class FormCategoryController {
     public ResponseEntity<RestResponse<FormCategory>> getCategoryById(@PathVariable("id") Long id) {
         FormCategory category = formCategoryService.getCategoryById(id);
         RestResponse<FormCategory> response = new RestResponse<>();
+        response.setStatusCode(HttpStatus.OK.value());
+        response.setMessage("Lấy chi tiết danh mục biểu mẫu thành công");
         response.setData(category);
         return ResponseEntity.ok(response);
     }
@@ -71,12 +74,14 @@ public class FormCategoryController {
         RestResponse<Void> response = new RestResponse<>();
         try {
             formCategoryService.deleteCategory(id);
+            response.setStatusCode(HttpStatus.OK.value());
+            response.setMessage("Xóa danh mục biểu mẫu thành công");
             return ResponseEntity.ok(response);
         } catch (org.springframework.dao.DataIntegrityViolationException e) {
+            response.setStatusCode(HttpStatus.BAD_REQUEST.value());
+            response.setError("Không thể xóa danh mục biểu mẫu");
+            response.setMessage("Danh mục đang được sử dụng bởi biểu mẫu liên hệ");
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(response);
-        } catch (Exception e) {
-            log.error("Error deleting form category id={}: {}", id, e.getMessage(), e);
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(response);
         }
     }
 }

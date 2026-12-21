@@ -8,7 +8,6 @@ import com.google.api.services.gmail.model.ListMessagesResponse;
 import com.google.api.services.gmail.model.Message;
 import jakarta.mail.BodyPart;
 import jakarta.mail.Session;
-import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
 import jakarta.mail.internet.MimeMultipart;
 import org.apache.commons.codec.binary.Base64;
@@ -16,7 +15,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
@@ -103,33 +101,4 @@ public class GmailService {
         return "";
     }
 
-    /**
-     * Gửi email trả lời (Reply) giữ đúng Thread
-     */
-    public Message sendReplyEmail(String toEmail, String subject, String bodyText, String threadId, String messageIdHeader) throws Exception {
-        Properties props = new Properties();
-        Session session = Session.getDefaultInstance(props, null);
-
-        MimeMessage email = new MimeMessage(session);
-        email.addRecipient(jakarta.mail.Message.RecipientType.TO, new InternetAddress(toEmail));
-        email.setSubject(subject.startsWith("Re:") ? subject : "Re: " + subject, "UTF-8");
-        email.setText(bodyText, "UTF-8");
-
-        if (messageIdHeader != null && !messageIdHeader.isBlank()) {
-            email.setHeader("In-Reply-To", messageIdHeader);
-            email.setHeader("References", messageIdHeader);
-        }
-
-        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-        email.writeTo(buffer);
-        String encodedEmail = Base64.encodeBase64URLSafeString(buffer.toByteArray());
-
-        Message message = new Message();
-        message.setRaw(encodedEmail);
-        if (threadId != null && !threadId.isBlank()) {
-            message.setThreadId(threadId);
-        }
-
-        return getGmailClient().users().messages().send("me", message).execute();
-    }
 }
