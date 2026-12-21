@@ -177,6 +177,7 @@ CREATE TABLE IF NOT EXISTS posts (
     featured_media_id INTEGER UNSIGNED,
     withdraw_reason TEXT,
     status ENUM('draft', 'pending', 'approved', 'rejected', 'published', 'unpublished', 'deleted') NOT NULL,
+    allow_comments BOOLEAN NOT NULL DEFAULT TRUE,
     category_id INTEGER UNSIGNED NOT NULL,
     published_at DATETIME(6),
     created_at DATETIME(6) NOT NULL,
@@ -571,3 +572,37 @@ SELECT
     r.role_id, TRUE, TRUE, 'others'
 FROM roles r
 WHERE r.role_name = 'Admin';
+
+
+-- ============================================================
+-- BỔ SUNG LỌC SPAM, KIỂM DUYỆT BÌNH LUẬN & THỐNG KÊ GA4
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS banned_keywords (
+    id INTEGER UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    keyword VARCHAR(100) NOT NULL UNIQUE,
+    match_type ENUM('EXACT', 'CONTAINS') NOT NULL DEFAULT 'CONTAINS',
+    action ENUM('AUTO_SPAM', 'BLOCK', 'MASK') NOT NULL DEFAULT 'AUTO_SPAM',
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at DATETIME(6) DEFAULT CURRENT_TIMESTAMP(6)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+ALTER TABLE comments
+    ADD COLUMN moderated_by INTEGER UNSIGNED NULL,
+    ADD COLUMN moderated_at DATETIME(6) NULL,
+    ADD COLUMN reject_reason TEXT NULL;
+
+CREATE INDEX idx_comments_post_status_created ON comments (post_id, status, created_at);
+CREATE INDEX idx_comments_status_created ON comments (status, created_at);
+
+INSERT IGNORE INTO apis (api_link, api_description)
+VALUES ('analytics', 'Màn hình Thống kê truy cập');
+
+INSERT IGNORE INTO permissions (action_id, api_id)
+SELECT 1, api_id FROM apis WHERE api_link = 'analytics';
+
+INSERT IGNORE INTO role_permission (role_id, permission_id)
+SELECT 1, p.permission_id
+FROM permissions p
+JOIN apis a ON p.api_id = a.api_id
+WHERE a.api_link = 'analytics' AND p.action_id = 1;
