@@ -11,8 +11,8 @@ import org.springframework.context.annotation.Configuration;
 @ConfigurationProperties(prefix = "cms.upload")
 public class UploadConfig {
 
-    private long avatarMaxFileSizeBytes = 10L * 1024 * 1024;
-    private long mediaMaxFileSizeBytes = 10L * 1024 * 1024;
+    private long avatarMaxFileSizeBytes = 5L * 1024 * 1024;
+    private long mediaMaxFileSizeBytes = 5L * 1024 * 1024;
 
     public long getAvatarMaxFileSizeBytes() {
         return avatarMaxFileSizeBytes;
