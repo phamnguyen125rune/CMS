@@ -3,13 +3,18 @@ package IVS.CMS.services.impl;
 import com.cloudinary.Cloudinary;
 import com.cloudinary.utils.ObjectUtils;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestTemplate;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.http.ContentDisposition;
+import java.nio.charset.StandardCharsets;
 
 import IVS.CMS.config.UploadConfig;
 import IVS.CMS.domain.Media;
@@ -27,10 +32,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.Locale;
+import java.util.Set;
 
 @Service
 public class MediaServiceImpl implements MediaService {
 
+        private static final Set<String> ALLOWED_IMAGE_TYPES = Set.of("jpg", "jpeg", "png", "gif", "webp", "bmp", "avif");
+        private static final Set<String> ALLOWED_VIDEO_TYPES = Set.of("mp4", "webm", "mov", "m4v", "avi", "mkv");
         private final MediaRepository mediaRepository;
         private final UploadConfig uploadConfig;
         private final Cloudinary cloudinary;
@@ -44,6 +53,36 @@ public class MediaServiceImpl implements MediaService {
                 this.mediaRepository = mediaRepository;
                 this.uploadConfig = uploadConfig;
                 this.cloudinary = cloudinary;
+        }
+
+        private void validateMediaFile(MultipartFile file, String fileName) {
+
+                int dotIndex = fileName.lastIndexOf(".");
+        
+                if (dotIndex < 0 || dotIndex == fileName.length() - 1) {
+                        throw new BadRequestException("File không có định dạng hợp lệ");
+                }
+        
+                String extension = fileName.substring(dotIndex + 1)
+                        .toLowerCase(Locale.ROOT);
+        
+                String contentType = file.getContentType();
+        
+                if (contentType == null || contentType.isBlank()) {
+                        throw new BadRequestException("Không xác định được định dạng file");
+                }
+        
+                contentType = contentType.toLowerCase(Locale.ROOT);
+        
+                boolean validImage = ALLOWED_IMAGE_TYPES.contains(extension)
+                        && contentType.startsWith("image/");
+        
+                boolean validVideo = ALLOWED_VIDEO_TYPES.contains(extension)
+                        && contentType.startsWith("video/");
+        
+                if (!validImage && !validVideo) {
+                        throw new BadRequestException("Chỉ hỗ trợ upload file ảnh, GIF và video");
+                }
         }
 
         @Override
@@ -62,52 +101,57 @@ public class MediaServiceImpl implements MediaService {
 
         @Override
         public ResMediaDTO upload(MultipartFile file) {
+
                 if (file == null || file.isEmpty()) {
                         throw new BadRequestException("File không được để trống");
                 }
 
                 long maxSizeBytes = uploadConfig.getMediaMaxFileSizeBytes();
+
                 if (file.getSize() > maxSizeBytes) {
                         throw new BadRequestException(
-                                        "File không được vượt quá " + (maxSizeBytes / (1024 * 1024)) + "MB");
+                                "File không được vượt quá "
+                                        + (maxSizeBytes / (1024 * 1024)) + "MB");
                 }
 
                 String originalFileName = file.getOriginalFilename();
+
                 if (originalFileName == null || originalFileName.isBlank()) {
                         throw new BadRequestException("Tên file không hợp lệ");
                 }
 
+                // Kiểm tra định dạng file
+                validateMediaFile(file, originalFileName);
+
                 try {
-                        String fileType = "";
-                        int dotIndex = originalFileName.lastIndexOf(".");
-                        if (dotIndex >= 0 && dotIndex < originalFileName.length() - 1) {
-                                fileType = originalFileName.substring(dotIndex + 1).toLowerCase();
-                        }
+                        String fileType = originalFileName
+                                .substring(originalFileName.lastIndexOf(".") + 1)
+                                .toLowerCase(Locale.ROOT);
 
                         String publicId = UUID.randomUUID().toString();
 
                         Map<?, ?> uploadResult = cloudinary.uploader().upload(
-                                        file.getBytes(),
-                                        ObjectUtils.asMap(
-                                                        "folder", mediaFolder,
-                                                        "public_id", publicId,
-                                                        "resource_type", "auto"));
+                                file.getBytes(),
+                                ObjectUtils.asMap(
+                                        "folder", mediaFolder,
+                                        "public_id", publicId,
+                                        "resource_type", "auto"));
 
                         Object secureUrlObj = uploadResult.get("secure_url");
                         Object publicIdObj = uploadResult.get("public_id");
+
                         if (secureUrlObj == null || secureUrlObj.toString().isBlank()) {
-                                throw new RuntimeException("Không nhận được URL từ Cloudinary");
+                        throw new RuntimeException("Không nhận được URL từ Cloudinary");
                         }
 
                         String secureUrl = secureUrlObj.toString();
-                        String storedPublicId = (publicIdObj != null && !publicIdObj.toString().isBlank())
+
+                        String storedPublicId = (publicIdObj != null
+                                && !publicIdObj.toString().isBlank())
                                         ? publicIdObj.toString()
                                         : (mediaFolder + "/" + publicId);
 
                         String contentType = file.getContentType();
-                        if (contentType == null || contentType.isBlank()) {
-                                contentType = "application/octet-stream";
-                        }
 
                         Media media = new Media();
                         media.setFileName(originalFileName);
@@ -116,10 +160,13 @@ public class MediaServiceImpl implements MediaService {
                         media.setMimeType(contentType);
                         media.setFileType(fileType);
                         media.setFileSize((int) file.getSize());
+
                         SecurityService.getCurrentUserId().ifPresent(media::setUploadedBy);
+
                         media.setUploadedAt(LocalDateTime.now());
 
                         Media savedMedia = mediaRepository.save(media);
+
                         return toDTO(savedMedia);
 
                 } catch (IOException ex) {
@@ -141,17 +188,45 @@ public class MediaServiceImpl implements MediaService {
         @Override
         public ResponseEntity<Resource> download(long id) {
                 Media media = mediaRepository.findById(id)
-                                .orElseThrow(() -> new ResourceNotFoundException("File " + id + " không tồn tại"));
+                                .orElseThrow(() -> new ResourceNotFoundException(
+                                                "File " + id + " không tồn tại"));
 
-                String url = resolveMediaUrl(media);
-                if (url.contains("/image/upload/")) {
-                        url = url.replace("/image/upload/", "/image/upload/fl_attachment/");
+                try {
+                        String url = resolveMediaUrl(media);
+
+                        // Loại bỏ f_auto để Cloudinary trả định dạng gốc
+                        url = url.replace("/f_auto/", "/");
+
+                        RestTemplate restTemplate = new RestTemplate();
+
+                        byte[] fileBytes = restTemplate.getForObject(url, byte[].class);
+
+                        if (fileBytes == null || fileBytes.length == 0) {
+                                throw new RuntimeException("Không tải được file từ Cloudinary");
+                        }
+
+                        String fileName = media.getFileName();
+
+                        String mimeType = media.getMimeType() != null
+                                        ? media.getMimeType()
+                                        : MediaType.APPLICATION_OCTET_STREAM_VALUE;
+
+                        HttpHeaders headers = new HttpHeaders();
+                        headers.setContentType(MediaType.parseMediaType(mimeType));
+                        headers.setContentLength(fileBytes.length);
+                        headers.setContentDisposition(
+                                        ContentDisposition.attachment()
+                                                        .filename(fileName, StandardCharsets.UTF_8)
+                                                        .build());
+
+                        return new ResponseEntity<>(
+                                        new ByteArrayResource(fileBytes),
+                                        headers,
+                                        HttpStatus.OK);
+
+                } catch (RestClientException ex) {
+                        throw new RuntimeException("Không thể tải file từ Cloudinary", ex);
                 }
-
-                HttpHeaders headers = new HttpHeaders();
-                headers.setLocation(URI.create(url));
-                headers.setContentType(MediaType.APPLICATION_OCTET_STREAM);
-                return new ResponseEntity<>(headers, HttpStatus.FOUND);
         }
 
         @Override
@@ -166,7 +241,14 @@ public class MediaServiceImpl implements MediaService {
                 try {
                         String publicId = media.getUploadFile();
                         if (publicId != null && !publicId.isBlank() && !publicId.startsWith("http")) {
-                                cloudinary.uploader().destroy(publicId, ObjectUtils.asMap("resource_type", "image"));
+                                String resourceType = media.getMimeType() != null
+                                && media.getMimeType().toLowerCase(Locale.ROOT).startsWith("video/")
+                                        ? "video"
+                                        : "image";
+
+                        cloudinary.uploader().destroy(
+                                publicId,
+                                ObjectUtils.asMap("resource_type", resourceType));
                         }
                         mediaRepository.delete(media);
                 } catch (IOException e) {
