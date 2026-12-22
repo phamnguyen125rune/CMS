@@ -79,6 +79,13 @@ public class AuthController {
         return ResponseEntity.ok().build();
     }
 
+    @PostMapping("/auth/logout")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<Void> logout(HttpServletResponse response) {
+        this.authService.logout(response);
+        return ResponseEntity.ok().build();
+    }
+
     @PostMapping("/auth/forgot-password/request-otp")
     public ResponseEntity<Void> requestForgotPasswordOtp(@Valid @RequestBody ReqEmailDTO req) {
         this.authOtpService.sendForgotPasswordOtp(req.getEmail());

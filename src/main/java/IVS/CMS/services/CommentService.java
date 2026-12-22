@@ -15,5 +15,11 @@ public interface CommentService {
 
     void changeStatus(long commentId, String status);
 
+    void bulkChangeStatus(List<Long> commentIds, String status);
+
     List<ResCommentDTO> getCommentTreeByPostId(long postId, String status);
+
+    List<ResCommentDTO> getCommentTreeByPostId(long postId, String status, int page, int size);
+
+    List<ResCommentDTO> getAllComments(String status);
 }

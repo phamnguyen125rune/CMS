@@ -27,19 +27,43 @@ import IVS.CMS.services.error.ResourceNotFoundException;
 
 import java.io.IOException;
 import java.net.URI;
+import java.nio.file.Paths;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
-import java.util.Locale;
-import java.util.Set;
 
 @Service
 public class MediaServiceImpl implements MediaService {
 
-        private static final Set<String> ALLOWED_IMAGE_TYPES = Set.of("jpg", "jpeg", "png", "gif", "webp", "bmp", "avif");
-        private static final Set<String> ALLOWED_VIDEO_TYPES = Set.of("mp4", "webm", "mov", "m4v", "avi", "mkv");
+        private static final Set<String> ALLOWED_IMAGE_EXTENSIONS = Set.of(
+                        "jpg", "jpeg", "png", "gif", "webp", "bmp", "avif");
+        private static final Set<String> ALLOWED_VIDEO_EXTENSIONS = Set.of(
+                        "mp4", "webm", "mov", "m4v", "avi", "mkv");
+        private static final Set<String> ALLOWED_OTHER_EXTENSIONS = Set.of(
+                        "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv",
+                        "mp3", "wav", "zip");
+
+        private static final Set<String> ALLOWED_IMAGE_MIME_TYPES = Set.of(
+                        "image/jpeg", "image/png", "image/gif", "image/webp", "image/bmp", "image/x-ms-bmp", "image/avif");
+        private static final Set<String> ALLOWED_VIDEO_MIME_TYPES = Set.of(
+                        "video/mp4", "video/webm", "video/quicktime", "video/x-m4v", "video/mp4v-es",
+                        "video/x-msvideo", "video/avi", "video/x-matroska");
+        private static final Set<String> ALLOWED_OTHER_MIME_TYPES = Set.of(
+                        "application/pdf",
+                        "application/msword",
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        "application/vnd.ms-excel",
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        "application/vnd.ms-powerpoint",
+                        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                        "text/plain", "text/csv",
+                        "audio/mpeg", "audio/mp3", "audio/wav", "audio/x-wav",
+                        "application/zip", "application/x-zip-compressed",
+                        "application/octet-stream");
         private final MediaRepository mediaRepository;
         private final UploadConfig uploadConfig;
         private final Cloudinary cloudinary;
@@ -55,7 +79,7 @@ public class MediaServiceImpl implements MediaService {
                 this.cloudinary = cloudinary;
         }
 
-        private void validateMediaFile(MultipartFile file, String fileName) {
+        private String validateMediaFile(MultipartFile file, String fileName) {
 
                 int dotIndex = fileName.lastIndexOf(".");
         
@@ -72,17 +96,22 @@ public class MediaServiceImpl implements MediaService {
                         throw new BadRequestException("Không xác định được định dạng file");
                 }
         
-                contentType = contentType.toLowerCase(Locale.ROOT);
+                String normalizedContentType = contentType.toLowerCase(Locale.ROOT);
         
-                boolean validImage = ALLOWED_IMAGE_TYPES.contains(extension)
-                        && contentType.startsWith("image/");
+                boolean validImage = ALLOWED_IMAGE_EXTENSIONS.contains(extension)
+                        && ALLOWED_IMAGE_MIME_TYPES.contains(normalizedContentType);
         
-                boolean validVideo = ALLOWED_VIDEO_TYPES.contains(extension)
-                        && contentType.startsWith("video/");
+                boolean validVideo = ALLOWED_VIDEO_EXTENSIONS.contains(extension)
+                        && ALLOWED_VIDEO_MIME_TYPES.contains(normalizedContentType);
+
+                boolean validOther = ALLOWED_OTHER_EXTENSIONS.contains(extension)
+                        && ALLOWED_OTHER_MIME_TYPES.contains(normalizedContentType);
         
-                if (!validImage && !validVideo) {
-                        throw new BadRequestException("Chỉ hỗ trợ upload file ảnh, GIF và video");
+                if (!validImage && !validVideo && !validOther) {
+                        throw new BadRequestException("Định dạng file không được hỗ trợ: ." + extension);
                 }
+
+                return extension;
         }
 
         @Override
@@ -120,14 +149,11 @@ public class MediaServiceImpl implements MediaService {
                         throw new BadRequestException("Tên file không hợp lệ");
                 }
 
-                // Kiểm tra định dạng file
-                validateMediaFile(file, originalFileName);
+                String fileName = Paths.get(originalFileName).getFileName().toString();
+                String fileType = validateMediaFile(file, fileName);
+                String normalizedContentType = file.getContentType().toLowerCase(Locale.ROOT);
 
                 try {
-                        String fileType = originalFileName
-                                .substring(originalFileName.lastIndexOf(".") + 1)
-                                .toLowerCase(Locale.ROOT);
-
                         String publicId = UUID.randomUUID().toString();
 
                         Map<?, ?> uploadResult = cloudinary.uploader().upload(
@@ -151,13 +177,11 @@ public class MediaServiceImpl implements MediaService {
                                         ? publicIdObj.toString()
                                         : (mediaFolder + "/" + publicId);
 
-                        String contentType = file.getContentType();
-
                         Media media = new Media();
-                        media.setFileName(originalFileName);
+                        media.setFileName(fileName);
                         media.setUploadFile(storedPublicId);
                         media.setFilePath(secureUrl);
-                        media.setMimeType(contentType);
+                        media.setMimeType(normalizedContentType);
                         media.setFileType(fileType);
                         media.setFileSize((int) file.getSize());
 

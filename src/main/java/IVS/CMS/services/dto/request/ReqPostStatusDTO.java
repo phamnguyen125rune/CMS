@@ -5,6 +5,7 @@ import lombok.Setter;
 
 @Getter
 @Setter
-public class ReqPostReviewUpdateDTO {
-    private String comment;
+public class ReqPostStatusDTO {
+    private String status;
+    private String withdrawReason;
 }

@@ -9,8 +9,10 @@ import java.time.LocalDate;
 public class ReqPostFilterDTO {
     private String keyword;
     private String status;
+    private String reviewAction;
     private Long categoryId;
     private Long authorId;
+    private String authorName;
     private LocalDate fromDate;
     private LocalDate toDate;
 }

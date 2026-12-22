@@ -41,13 +41,11 @@ public class CategoryController {
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("@permissionService.hasPermission('category', 'VIEW')")
     public ResponseEntity<PostCategory> getCategoryById(@PathVariable("id") long id) {
         return ResponseEntity.ok(this.categoryService.fetchById(id));
     }
 
     @GetMapping
-    @PreAuthorize("@permissionService.hasPermission('category', 'VIEW')")
     public ResponseEntity<List<PostCategory>> getAllCategories() {
         return ResponseEntity.ok(this.categoryService.fetchAll());
     }
