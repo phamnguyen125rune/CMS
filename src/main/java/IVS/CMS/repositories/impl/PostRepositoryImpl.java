@@ -79,15 +79,23 @@ public class PostRepositoryImpl implements PostRepository {
 
     private static final String REVIEW_CTE_SQL = """
             WITH latest_review AS (
-                SELECT post_id, review_id, action, comment, reviewer_id, created_at,
-                       ROW_NUMBER() OVER (PARTITION BY post_id ORDER BY created_at DESC, review_id DESC) AS rn
-                FROM post_reviews
+                SELECT pr.post_id, pr.review_id, pr.action, pr.comment, pr.reviewer_id, pr.created_at, 1 AS rn
+                FROM post_reviews pr
+                INNER JOIN (
+                    SELECT post_id, MAX(review_id) AS max_id
+                    FROM post_reviews
+                    GROUP BY post_id
+                ) m ON pr.review_id = m.max_id
             ),
             latest_approved AS (
-                SELECT post_id, reviewer_id,
-                       ROW_NUMBER() OVER (PARTITION BY post_id ORDER BY created_at DESC, review_id DESC) AS rn
-                FROM post_reviews
-                WHERE action = 'approved'
+                SELECT pr.post_id, pr.reviewer_id, 1 AS rn
+                FROM post_reviews pr
+                INNER JOIN (
+                    SELECT post_id, MAX(review_id) AS max_id
+                    FROM post_reviews
+                    WHERE action = 'approved'
+                    GROUP BY post_id
+                ) m ON pr.review_id = m.max_id
             )
             """;
 
