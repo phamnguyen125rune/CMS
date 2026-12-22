@@ -17,6 +17,7 @@ import IVS.CMS.repositories.RoleRepository;
 import IVS.CMS.repositories.UserRepository;
 import IVS.CMS.security.SecurityService;
 import IVS.CMS.services.FileUploadService;
+import IVS.CMS.services.PasswordPolicyService;
 import IVS.CMS.services.SessionEventService;
 import IVS.CMS.services.UserService;
 import IVS.CMS.services.dto.request.ReqChangePasswordDTO;
@@ -49,6 +50,7 @@ public class UserServiceImpl implements UserService {
     private final FileUploadService fileUploadService;
     private final org.springframework.context.ApplicationEventPublisher eventPublisher;
     private final LoginSecurityConfig loginSecurityConfig;
+    private final PasswordPolicyService passwordPolicyService;
 
     @Override
     @Transactional
@@ -193,6 +195,7 @@ public class UserServiceImpl implements UserService {
         if (this.passwordEncoder.matches(req.getNewPassword(), user.getPasswordHash())) {
             throw new BadRequestException("Mật khẩu mới không được trùng mật khẩu cũ");
         }
+        this.passwordPolicyService.validate(req.getNewPassword());
 
         Long currentUserId = SecurityService.getCurrentUserId().orElse(0L);
         String newHash = this.passwordEncoder.encode(req.getNewPassword());
@@ -241,6 +244,7 @@ public class UserServiceImpl implements UserService {
         if (isBlank(req.getPassword())) {
             throw new BadRequestException("Mật khẩu không được để trống");
         }
+        this.passwordPolicyService.validate(req.getPassword());
         user.setPasswordHash(this.passwordEncoder.encode(req.getPassword()));
 
         User savedUser = this.userRepository.save(user);
@@ -410,6 +414,7 @@ public class UserServiceImpl implements UserService {
         if (user == null) {
             throw new ResourceNotFoundException("Không tìm thấy người dùng");
         }
+        this.passwordPolicyService.validate(newPassword);
         long currentUserId = SecurityService.getCurrentUserId().orElse(0L);
         this.userRepository.updatePassword(user.getUserId(), this.passwordEncoder.encode(newPassword), currentUserId,
                 LocalDateTime.now());
