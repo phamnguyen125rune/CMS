@@ -1,6 +1,7 @@
 package IVS.CMS.repositories.impl;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -119,57 +120,37 @@ public class MediaRepositoryImpl implements MediaRepository {
                 mapperDb);
     }
 
-    private void appendFileTypeCondition(
-            StringBuilder sql,
-            String fileType) {
+    private void appendFileTypeCondition(StringBuilder sql, String fileType) {
 
         if (fileType == null
                 || fileType.trim().isEmpty()
                 || "all".equalsIgnoreCase(fileType)) {
             return;
         }
-
-        switch (fileType.toLowerCase()) {
-
+    
+        switch (fileType.toLowerCase(Locale.ROOT)) {
+    
             case "image":
                 sql.append("""
                         AND mime_type LIKE 'image/%'
+                        AND LOWER(file_type) <> 'gif'
                         """);
                 break;
-
-            case "pdf":
+    
+            case "gif":
                 sql.append("""
-                        AND mime_type = 'application/pdf'
-                        """);
-                break;
-
-            case "word":
-                sql.append("""
-                        AND mime_type IN (
-                            'application/msword',
-                            'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+                        AND (
+                            LOWER(file_type) = 'gif'
+                            OR LOWER(mime_type) = 'image/gif'
                         )
                         """);
                 break;
-
-            case "excel":
+    
+            case "video":
                 sql.append("""
-                        AND mime_type IN (
-                            'application/vnd.ms-excel',
-                            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-                        )
-                        """);
-                break;
-
-            case "other":
-                sql.append("""
-                        AND mime_type NOT LIKE 'image/%'
-                        AND mime_type NOT IN (
-                            'application/pdf',
-                            'application/msword',
-                            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-                            'application/vnd.ms-excel',
-                            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+                        AND (
+                            LOWER(mime_type) LIKE 'video/%'
+                            OR LOWER(file_type) IN ('mp4', 'webm', 'mov', 'avi', 'mkv', 'm4v')
                         )
                         """);
                 break;
