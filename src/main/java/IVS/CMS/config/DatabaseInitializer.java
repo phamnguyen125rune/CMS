@@ -467,6 +467,42 @@ public class DatabaseInitializer {
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 
+            -- 17A. JOB APPLICATION CATEGORIES
+
+            CREATE TABLE IF NOT EXISTS job_application_categories (
+                category_id INTEGER UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                category_name VARCHAR(255) NOT NULL,
+                created_at DATETIME(6),
+                created_by INTEGER UNSIGNED,
+                updated_at DATETIME(6),
+                updated_by INTEGER UNSIGNED
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
+            -- 17B. JOB APPLICATIONS
+
+            CREATE TABLE IF NOT EXISTS job_applications (
+                application_id INTEGER UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                application_code VARCHAR(50) NOT NULL UNIQUE,
+                full_name VARCHAR(60) NOT NULL,
+                email VARCHAR(255) NOT NULL,
+                phone_number VARCHAR(15) NOT NULL,
+                position VARCHAR(255) NOT NULL,
+                portfolio_url VARCHAR(500),
+                expected_salary VARCHAR(255),
+                cv_url VARCHAR(500),
+                cv_file_name VARCHAR(255),
+                note TEXT,
+                consent_accepted BOOLEAN NOT NULL DEFAULT FALSE,
+                status VARCHAR(30) NOT NULL DEFAULT 'new',
+                reply_message TEXT,
+                gmail_message_id VARCHAR(255),
+                gmail_thread_id VARCHAR(255),
+                created_at DATETIME(6),
+                updated_at DATETIME(6)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
             -- 18. GENERAL INFO
 
             CREATE TABLE IF NOT EXISTS general_info (
@@ -721,6 +757,15 @@ public class DatabaseInitializer {
                 ('Trí tuệ nhân tạo và Machine Learning'),
                 ('IoT và hệ thống nhúng'),
                 ('Hợp tác và liên hệ doanh nghiệp'),
+                ('Khác');
+
+            INSERT IGNORE INTO job_application_categories (category_name)
+            VALUES
+                ('Frontend Developer'),
+                ('Backend Developer'),
+                ('Digital Marketing'),
+                ('UI/UX Designer'),
+                ('Tester/QA'),
                 ('Khác');
 
 
