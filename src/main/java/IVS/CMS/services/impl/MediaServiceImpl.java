@@ -22,14 +22,38 @@ import IVS.CMS.services.error.ResourceNotFoundException;
 
 import java.io.IOException;
 import java.net.URI;
+import java.nio.file.Paths;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
 @Service
 public class MediaServiceImpl implements MediaService {
+
+        private static final Set<String> ALLOWED_EXTENSIONS = Set.of(
+                        "jpg", "jpeg", "png", "gif", "webp",
+                        "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv",
+                        "mp4", "webm", "mp3", "wav",
+                        "zip");
+
+        private static final Set<String> ALLOWED_MIME_TYPES = Set.of(
+                        "image/jpeg", "image/png", "image/gif", "image/webp",
+                        "application/pdf",
+                        "application/msword",
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        "application/vnd.ms-excel",
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        "application/vnd.ms-powerpoint",
+                        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                        "text/plain", "text/csv",
+                        "video/mp4", "video/webm",
+                        "audio/mpeg", "audio/mp3", "audio/wav", "audio/x-wav",
+                        "application/zip", "application/x-zip-compressed",
+                        "application/octet-stream");
 
         private final MediaRepository mediaRepository;
         private final UploadConfig uploadConfig;
@@ -77,13 +101,26 @@ public class MediaServiceImpl implements MediaService {
                         throw new BadRequestException("Tên file không hợp lệ");
                 }
 
-                try {
-                        String fileType = "";
-                        int dotIndex = originalFileName.lastIndexOf(".");
-                        if (dotIndex >= 0 && dotIndex < originalFileName.length() - 1) {
-                                fileType = originalFileName.substring(dotIndex + 1).toLowerCase();
-                        }
+                String safeFileName = Paths.get(originalFileName).getFileName().toString();
+                String fileType = "";
+                int dotIndex = safeFileName.lastIndexOf(".");
+                if (dotIndex >= 0 && dotIndex < safeFileName.length() - 1) {
+                        fileType = safeFileName.substring(dotIndex + 1).toLowerCase(Locale.ROOT);
+                }
 
+                if (fileType.isEmpty() || !ALLOWED_EXTENSIONS.contains(fileType)) {
+                        throw new BadRequestException("Định dạng file không được phép upload: ." + fileType);
+                }
+
+                String contentType = file.getContentType();
+                String normalizedContentType = (contentType == null || contentType.isBlank())
+                                ? "application/octet-stream"
+                                : contentType.toLowerCase(Locale.ROOT);
+                if (!ALLOWED_MIME_TYPES.contains(normalizedContentType)) {
+                        throw new BadRequestException("Loại nội dung file (MIME) không được hỗ trợ: " + contentType);
+                }
+
+                try {
                         String publicId = UUID.randomUUID().toString();
 
                         Map<?, ?> uploadResult = cloudinary.uploader().upload(
@@ -104,16 +141,11 @@ public class MediaServiceImpl implements MediaService {
                                         ? publicIdObj.toString()
                                         : (mediaFolder + "/" + publicId);
 
-                        String contentType = file.getContentType();
-                        if (contentType == null || contentType.isBlank()) {
-                                contentType = "application/octet-stream";
-                        }
-
                         Media media = new Media();
-                        media.setFileName(originalFileName);
+                        media.setFileName(safeFileName);
                         media.setUploadFile(storedPublicId);
                         media.setFilePath(secureUrl);
-                        media.setMimeType(contentType);
+                        media.setMimeType(normalizedContentType);
                         media.setFileType(fileType);
                         media.setFileSize((int) file.getSize());
                         SecurityService.getCurrentUserId().ifPresent(media::setUploadedBy);
