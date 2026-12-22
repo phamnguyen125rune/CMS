@@ -101,11 +101,11 @@ public class MediaServiceImpl implements MediaService {
                         throw new BadRequestException("Tên file không hợp lệ");
                 }
 
-                String safeFileName = Paths.get(originalFileName).getFileName().toString();
+                String fileName = Paths.get(originalFileName).getFileName().toString();
                 String fileType = "";
-                int dotIndex = safeFileName.lastIndexOf(".");
-                if (dotIndex >= 0 && dotIndex < safeFileName.length() - 1) {
-                        fileType = safeFileName.substring(dotIndex + 1).toLowerCase(Locale.ROOT);
+                int dotIndex = fileName.lastIndexOf(".");
+                if (dotIndex >= 0 && dotIndex < fileName.length() - 1) {
+                        fileType = fileName.substring(dotIndex + 1).toLowerCase(Locale.ROOT);
                 }
 
                 if (fileType.isEmpty() || !ALLOWED_EXTENSIONS.contains(fileType)) {
@@ -142,7 +142,7 @@ public class MediaServiceImpl implements MediaService {
                                         : (mediaFolder + "/" + publicId);
 
                         Media media = new Media();
-                        media.setFileName(safeFileName);
+                        media.setFileName(fileName);
                         media.setUploadFile(storedPublicId);
                         media.setFilePath(secureUrl);
                         media.setMimeType(normalizedContentType);
