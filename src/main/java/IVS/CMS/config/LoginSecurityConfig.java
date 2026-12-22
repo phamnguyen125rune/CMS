@@ -18,6 +18,7 @@ public class LoginSecurityConfig {
     private String defaultResetPassword = "123456";
     private int oauthTicketBytes = 32;
     private long oauthTicketValiditySeconds = 120;
+    private List<String> protectedRoleNames = List.of("Admin", "SUPER_ADMIN");
 
     public int getMaxLoginAttempts() {
         return maxLoginAttempts;
@@ -57,6 +58,24 @@ public class LoginSecurityConfig {
 
     public void setOauthTicketValiditySeconds(long oauthTicketValiditySeconds) {
         this.oauthTicketValiditySeconds = oauthTicketValiditySeconds;
+    }
+
+    public List<String> getProtectedRoleNames() {
+        return protectedRoleNames;
+    }
+
+    public void setProtectedRoleNames(List<String> protectedRoleNames) {
+        this.protectedRoleNames = protectedRoleNames;
+    }
+
+    public boolean isProtectedRoleName(String roleName) {
+        if (roleName == null || roleName.isBlank() || protectedRoleNames == null) {
+            return false;
+        }
+        String normalized = roleName.trim();
+        return protectedRoleNames.stream()
+                .filter(name -> name != null && !name.isBlank())
+                .anyMatch(name -> name.trim().equalsIgnoreCase(normalized));
     }
 
     public long resolveLockMinutes(int lockCount) {

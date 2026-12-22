@@ -106,7 +106,15 @@ public class AuditLogServiceImpl implements AuditLogService {
         if (value == null) {
             return "\"\"";
         }
-        String str = String.valueOf(value).replace("\"", "\"\"");
+        String str = String.valueOf(value);
+        // Prevent CSV formula injection in spreadsheet tools
+        if (!str.isEmpty()) {
+            char first = str.charAt(0);
+            if (first == '=' || first == '+' || first == '-' || first == '@' || first == '\t' || first == '\r') {
+                str = "'" + str;
+            }
+        }
+        str = str.replace("\"", "\"\"");
         return "\"" + str + "\"";
     }
 }
