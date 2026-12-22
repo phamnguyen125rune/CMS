@@ -125,6 +125,7 @@ public class UserController {
     }
 
     @PostMapping("/avatar")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Map<String, String>> uploadMyAvatar(@RequestParam("file") MultipartFile file) {
         String avatarUrl = this.userService.uploadMyAvatar(file);
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("avatarUrl", avatarUrl));
