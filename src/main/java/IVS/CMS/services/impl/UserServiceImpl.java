@@ -12,10 +12,12 @@ import org.springframework.web.multipart.MultipartFile;
 import IVS.CMS.config.LoginSecurityConfig;
 import IVS.CMS.domain.Role;
 import IVS.CMS.domain.User;
+import IVS.CMS.repositories.RefreshTokenRepository;
 import IVS.CMS.repositories.RoleRepository;
 import IVS.CMS.repositories.UserRepository;
 import IVS.CMS.security.SecurityService;
 import IVS.CMS.services.FileUploadService;
+import IVS.CMS.services.SessionEventService;
 import IVS.CMS.services.UserService;
 import IVS.CMS.services.dto.request.ReqChangePasswordDTO;
 import IVS.CMS.services.dto.request.ReqUpdateProfileDTO;
@@ -34,13 +36,14 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class UserServiceImpl implements UserService {
 
-    private static final String ROLE_SUPER_ADMIN = "SUPER_ADMIN";
     private static final String STATUS_ACTIVE = "ACTIVE";
     private static final String STATUS_LOCKED = "LOCKED";
     private static final long DEFAULT_USER_ROLE_ID = 0L;
 
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
+    private final RefreshTokenRepository refreshTokenRepository;
+    private final SessionEventService sessionEventService;
     private final UserMapper userMapper;
     private final PasswordEncoder passwordEncoder;
     private final FileUploadService fileUploadService;
@@ -196,6 +199,7 @@ public class UserServiceImpl implements UserService {
 
         this.userRepository.updatePassword(user.getUserId(), newHash, currentUserId, LocalDateTime.now());
         this.userRepository.clearLoginFailures(user.getUserId());
+        this.refreshTokenRepository.deleteByUserId(user.getUserId());
 
         this.eventPublisher.publishEvent(new IVS.CMS.audit.events.AuditLogEvent(
                 currentUserId,
@@ -264,6 +268,8 @@ public class UserServiceImpl implements UserService {
         if (affectedRows != 1) {
             throw new ForbiddenException("Không thể xóa tài khoản này");
         }
+        this.refreshTokenRepository.deleteByUserId(targetUser.getUserId());
+        this.sessionEventService.notifyAccountLocked(targetUser.getUserId());
 
         this.eventPublisher.publishEvent(new IVS.CMS.audit.events.AuditLogEvent(
                 currentUser.getUserId(),
@@ -293,6 +299,8 @@ public class UserServiceImpl implements UserService {
         if (affectedRows != 1) {
             throw new ForbiddenException("Không thể xóa vĩnh viễn tài khoản này");
         }
+        this.refreshTokenRepository.deleteByUserId(targetUser.getUserId());
+        this.sessionEventService.notifyAccountLocked(targetUser.getUserId());
 
         this.eventPublisher.publishEvent(new IVS.CMS.audit.events.AuditLogEvent(
                 currentUser.getUserId(),
@@ -346,6 +354,10 @@ public class UserServiceImpl implements UserService {
         long currentUserId = SecurityService.getCurrentUserId().orElse(0L);
         boolean isActive = !STATUS_LOCKED.equals(normalizedStatus);
         this.userRepository.updateStatus(id, isActive, currentUserId, LocalDateTime.now());
+        if (!isActive) {
+            this.refreshTokenRepository.deleteByUserId(id);
+            this.sessionEventService.notifyAccountLocked(id);
+        }
 
         this.eventPublisher.publishEvent(new IVS.CMS.audit.events.AuditLogEvent(
                 currentUserId,
@@ -378,6 +390,7 @@ public class UserServiceImpl implements UserService {
         this.userRepository.updatePassword(user.getUserId(), this.passwordEncoder.encode(defaultPassword),
                 currentUserId, LocalDateTime.now());
         this.userRepository.clearLoginFailures(user.getUserId());
+        this.refreshTokenRepository.deleteByUserId(user.getUserId());
 
         this.eventPublisher.publishEvent(new IVS.CMS.audit.events.AuditLogEvent(
                 currentUserId,
@@ -401,6 +414,7 @@ public class UserServiceImpl implements UserService {
         this.userRepository.updatePassword(user.getUserId(), this.passwordEncoder.encode(newPassword), currentUserId,
                 LocalDateTime.now());
         this.userRepository.clearLoginFailures(user.getUserId());
+        this.refreshTokenRepository.deleteByUserId(user.getUserId());
     }
 
     @Override
@@ -634,8 +648,7 @@ public class UserServiceImpl implements UserService {
     }
 
     private boolean isSuperAdminRole(Role role) {
-        return role != null && role.getRoleName() != null
-                && ROLE_SUPER_ADMIN.equalsIgnoreCase(role.getRoleName().trim());
+        return role != null && this.loginSecurityConfig.isProtectedRoleName(role.getRoleName());
     }
 
     private boolean isUsableAccount(User user) {
