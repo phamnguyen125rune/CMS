@@ -187,14 +187,11 @@ public class MediaServiceImpl implements MediaService {
 
         @Override
         public ResponseEntity<Resource> download(long id) {
-                Media media = mediaRepository.findById(id)
-                                .orElseThrow(() -> new ResourceNotFoundException(
-                                                "File " + id + " không tồn tại"));
+                Media media = mediaRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("File " + id + " không tồn tại"));
 
                 try {
                         String url = resolveMediaUrl(media);
 
-                        // Loại bỏ f_auto để Cloudinary trả định dạng gốc
                         url = url.replace("/f_auto/", "/");
 
                         RestTemplate restTemplate = new RestTemplate();
@@ -207,9 +204,7 @@ public class MediaServiceImpl implements MediaService {
 
                         String fileName = media.getFileName();
 
-                        String mimeType = media.getMimeType() != null
-                                        ? media.getMimeType()
-                                        : MediaType.APPLICATION_OCTET_STREAM_VALUE;
+                        String mimeType = media.getMimeType() != null ? media.getMimeType() : MediaType.APPLICATION_OCTET_STREAM_VALUE;
 
                         HttpHeaders headers = new HttpHeaders();
                         headers.setContentType(MediaType.parseMediaType(mimeType));
@@ -231,8 +226,7 @@ public class MediaServiceImpl implements MediaService {
 
         @Override
         public void delete(long id) {
-                Media media = mediaRepository.findById(id)
-                                .orElseThrow(() -> new ResourceNotFoundException("File không tồn tại"));
+                Media media = mediaRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("File không tồn tại"));
 
                 if (mediaRepository.existsInPostMedia(id)) {
                         throw new BadRequestException("Ảnh đang được sử dụng trong bài viết");
@@ -242,17 +236,15 @@ public class MediaServiceImpl implements MediaService {
                         String publicId = media.getUploadFile();
                         if (publicId != null && !publicId.isBlank() && !publicId.startsWith("http")) {
                                 String resourceType = media.getMimeType() != null
-                                && media.getMimeType().toLowerCase(Locale.ROOT).startsWith("video/")
-                                        ? "video"
-                                        : "image";
-
-                        cloudinary.uploader().destroy(
-                                publicId,
-                                ObjectUtils.asMap("resource_type", resourceType));
+                                        && media.getMimeType().toLowerCase(Locale.ROOT).startsWith("video/") ? "video" : "image";
+                                Map<?, ?> result = cloudinary.uploader().destroy(publicId, ObjectUtils.asMap("resource_type", resourceType));
+                                System.out.println("Cloudinary delete result: " + result);
                         }
+
                         mediaRepository.delete(media);
-                } catch (IOException e) {
-                        throw new RuntimeException("Không thể xóa file trên Cloudinary", e);
+                } catch (Exception e) {
+                        e.printStackTrace();
+                        throw new RuntimeException("Không thể xóa file: " + e.getMessage(), e);
                 }
         }
 

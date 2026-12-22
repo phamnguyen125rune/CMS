@@ -127,31 +127,18 @@ public class MediaRepositoryImpl implements MediaRepository {
                 || "all".equalsIgnoreCase(fileType)) {
             return;
         }
-    
+
         switch (fileType.toLowerCase(Locale.ROOT)) {
-    
+
             case "image":
                 sql.append("""
                         AND mime_type LIKE 'image/%'
-                        AND LOWER(file_type) <> 'gif'
                         """);
                 break;
-    
-            case "gif":
-                sql.append("""
-                        AND (
-                            LOWER(file_type) = 'gif'
-                            OR LOWER(mime_type) = 'image/gif'
-                        )
-                        """);
-                break;
-    
+
             case "video":
                 sql.append("""
-                        AND (
-                            LOWER(mime_type) LIKE 'video/%'
-                            OR LOWER(file_type) IN ('mp4', 'webm', 'mov', 'avi', 'mkv', 'm4v')
-                        )
+                        AND mime_type LIKE 'video/%'
                         """);
                 break;
 
