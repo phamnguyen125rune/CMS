@@ -156,12 +156,9 @@ public class MediaServiceImpl implements MediaService {
                 try {
                         String publicId = UUID.randomUUID().toString();
 
-                        Map<?, ?> uploadResult = cloudinary.uploader().upload(
-                                file.getBytes(),
-                                ObjectUtils.asMap(
-                                        "folder", mediaFolder,
-                                        "public_id", publicId,
-                                        "resource_type", "auto"));
+                        String resourceType = file.getContentType().toLowerCase(Locale.ROOT).startsWith("video/") ? "video" : "image";
+
+                        Map<?, ?> uploadResult = cloudinary.uploader().upload(file.getBytes(), ObjectUtils.asMap("folder", mediaFolder,"public_id", publicId, "resource_type", resourceType));
 
                         Object secureUrlObj = uploadResult.get("secure_url");
                         Object publicIdObj = uploadResult.get("public_id");
@@ -172,10 +169,7 @@ public class MediaServiceImpl implements MediaService {
 
                         String secureUrl = secureUrlObj.toString();
 
-                        String storedPublicId = (publicIdObj != null
-                                && !publicIdObj.toString().isBlank())
-                                        ? publicIdObj.toString()
-                                        : (mediaFolder + "/" + publicId);
+                        String storedPublicId = (publicIdObj != null && !publicIdObj.toString().isBlank()) ? publicIdObj.toString() : (mediaFolder + "/" + publicId);
 
                         Media media = new Media();
                         media.setFileName(fileName);
@@ -194,7 +188,8 @@ public class MediaServiceImpl implements MediaService {
                         return toDTO(savedMedia);
 
                 } catch (IOException ex) {
-                        throw new RuntimeException("Không thể upload file lên Cloudinary", ex);
+                        throw new RuntimeException(
+                                "Không thể upload file lên Cloudinary", ex);
                 }
         }
 
@@ -211,11 +206,14 @@ public class MediaServiceImpl implements MediaService {
 
         @Override
         public ResponseEntity<Resource> download(long id) {
-                Media media = mediaRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("File " + id + " không tồn tại"));
+                Media media = mediaRepository.findById(id)
+                                .orElseThrow(() -> new ResourceNotFoundException(
+                                                "File " + id + " không tồn tại"));
 
                 try {
                         String url = resolveMediaUrl(media);
 
+                        // Loại bỏ f_auto để Cloudinary trả định dạng gốc
                         url = url.replace("/f_auto/", "/");
 
                         RestTemplate restTemplate = new RestTemplate();
@@ -228,7 +226,9 @@ public class MediaServiceImpl implements MediaService {
 
                         String fileName = media.getFileName();
 
-                        String mimeType = media.getMimeType() != null ? media.getMimeType() : MediaType.APPLICATION_OCTET_STREAM_VALUE;
+                        String mimeType = media.getMimeType() != null
+                                        ? media.getMimeType()
+                                        : MediaType.APPLICATION_OCTET_STREAM_VALUE;
 
                         HttpHeaders headers = new HttpHeaders();
                         headers.setContentType(MediaType.parseMediaType(mimeType));
@@ -250,24 +250,49 @@ public class MediaServiceImpl implements MediaService {
 
         @Override
         public void delete(long id) {
+
                 Media media = mediaRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("File không tồn tại"));
 
                 if (mediaRepository.existsInPostMedia(id)) {
-                        throw new BadRequestException("Ảnh đang được sử dụng trong bài viết");
+                        throw new BadRequestException("File đang được sử dụng trong bài viết");
                 }
 
+                String publicId = media.getUploadFile();
+
                 try {
-                        String publicId = media.getUploadFile();
-                        if (publicId != null && !publicId.isBlank() && !publicId.startsWith("http")) {
+                        if (publicId != null && !publicId.isBlank()
+                                && !publicId.startsWith("http")) {
+
                                 String resourceType = media.getMimeType() != null
                                         && media.getMimeType().toLowerCase(Locale.ROOT).startsWith("video/") ? "video" : "image";
-                                Map<?, ?> result = cloudinary.uploader().destroy(publicId, ObjectUtils.asMap("resource_type", resourceType));
-                                System.out.println("Cloudinary delete result: " + result);
+
+                                System.out.println("========== DELETE CLOUDINARY ==========");
+                                System.out.println("Media ID: " + id);
+                                System.out.println("Public ID: " + publicId);
+                                System.out.println("Resource Type: " + resourceType);
+
+                                Map<?, ?> result = cloudinary.uploader().destroy(
+                                        publicId,
+                                        ObjectUtils.asMap("resource_type", resourceType, "type", "upload", "invalidate", true)
+                                );
+
+                                System.out.println("Cloudinary result: " + result);
+
+                                Object status = result.get("result");
+
+                                if (!"ok".equals(status) && !"not found".equals(status)) {
+                                        throw new RuntimeException("Cloudinary không xóa được file: " + result);
+                                }
                         }
 
                         mediaRepository.delete(media);
+
+                        System.out.println("Deleted media successfully: " + id);
+
                 } catch (Exception e) {
+                        System.err.println("DELETE MEDIA ERROR: " + id);
                         e.printStackTrace();
+
                         throw new RuntimeException("Không thể xóa file: " + e.getMessage(), e);
                 }
         }
