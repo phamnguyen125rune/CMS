@@ -22,6 +22,9 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class AuthTokenServiceImpl implements AuthTokenService {
 
+    @Value("${CMS.jwt.access-token-validity-in-seconds:86400}")
+    private long accessTokenExpiration;
+
     @Value("${CMS.jwt.refresh-token-validity-in-seconds}")
     private long refreshTokenExpiration;
 
@@ -58,9 +61,13 @@ public class AuthTokenServiceImpl implements AuthTokenService {
 
         setRefreshTokenCookie(response, refreshToken, effectiveRefreshExpiration);
 
+        long accessSeconds = securitySettingsService.getSessionSettings().getAccessTokenMinutes() * 60L;
+        long effectiveAccessExpiration = accessSeconds > 0 ? accessSeconds : accessTokenExpiration;
+
         ResLoginDTO result = new ResLoginDTO();
         result.setUser(userLogin);
         result.setAccessToken(accessToken);
+        result.setExpiresIn(effectiveAccessExpiration);
         return result;
     }
 

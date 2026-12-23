@@ -15,6 +15,9 @@ public class ResLoginDTO {
     @JsonProperty("access_token")
     private String accessToken;
 
+    @JsonProperty("expires_in")
+    private Long expiresIn;
+
     private UserLogin user;
 
     @Setter
