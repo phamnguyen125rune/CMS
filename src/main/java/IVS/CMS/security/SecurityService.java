@@ -27,6 +27,7 @@ import org.springframework.stereotype.Service;
 
 import com.nimbusds.jose.util.Base64;
 
+import IVS.CMS.services.SecuritySettingsService;
 import IVS.CMS.services.dto.response.ResLoginDTO;
 
 @Service
@@ -37,6 +38,7 @@ public class SecurityService {
     public static final MacAlgorithm JWT_ALGORITHM = MacAlgorithm.HS512;
 
     private final JwtEncoder jwtEncoder;
+    private final SecuritySettingsService securitySettingsService;
 
     @Value("${CMS.jwt.base64-secret}")
     private String jwtKey;
@@ -47,13 +49,15 @@ public class SecurityService {
     @Value("${CMS.jwt.refresh-token-validity-in-seconds}")
     private long refreshTokenExpiration;
 
-    public SecurityService(JwtEncoder jwtEncoder) {
+    public SecurityService(JwtEncoder jwtEncoder, SecuritySettingsService securitySettingsService) {
         this.jwtEncoder = jwtEncoder;
+        this.securitySettingsService = securitySettingsService;
     }
 
     public String createAccessToken(ResLoginDTO.UserLogin res) {
         Instant now = Instant.now();
-        Instant validity = now.plus(this.accessTokenJwtExpiration, ChronoUnit.SECONDS);
+        long accessSeconds = securitySettingsService.getSessionSettings().getAccessTokenMinutes() * 60L;
+        Instant validity = now.plus(accessSeconds > 0 ? accessSeconds : this.accessTokenJwtExpiration, ChronoUnit.SECONDS);
 
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuedAt(now)
@@ -69,7 +73,8 @@ public class SecurityService {
 
     public String createRefreshToken(ResLoginDTO.UserLogin res) {
         Instant now = Instant.now();
-        Instant validity = now.plus(this.refreshTokenExpiration, ChronoUnit.SECONDS);
+        long refreshSeconds = securitySettingsService.getSessionSettings().getRefreshTokenDays() * 86400L;
+        Instant validity = now.plus(refreshSeconds > 0 ? refreshSeconds : this.refreshTokenExpiration, ChronoUnit.SECONDS);
 
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuedAt(now)
