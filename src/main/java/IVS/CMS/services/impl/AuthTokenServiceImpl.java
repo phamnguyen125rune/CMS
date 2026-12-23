@@ -13,6 +13,7 @@ import IVS.CMS.domain.User;
 import IVS.CMS.repositories.RefreshTokenRepository;
 import IVS.CMS.security.SecurityService;
 import IVS.CMS.services.AuthTokenService;
+import IVS.CMS.services.SecuritySettingsService;
 import IVS.CMS.services.dto.response.ResLoginDTO;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -29,6 +30,7 @@ public class AuthTokenServiceImpl implements AuthTokenService {
 
     private final SecurityService securityService;
     private final RefreshTokenRepository refreshTokenRepository;
+    private final SecuritySettingsService securitySettingsService;
 
     @Override
     @Transactional
@@ -45,13 +47,16 @@ public class AuthTokenServiceImpl implements AuthTokenService {
 
         refreshTokenRepository.deleteByUserId(user.getUserId());
 
+        long refreshSeconds = securitySettingsService.getSessionSettings().getRefreshTokenDays() * 86400L;
+        long effectiveRefreshExpiration = refreshSeconds > 0 ? refreshSeconds : refreshTokenExpiration;
+
         RefreshToken storedRefreshToken = new RefreshToken();
         storedRefreshToken.setUserId(user.getUserId());
         storedRefreshToken.setToken(refreshToken);
-        storedRefreshToken.setExpiredAt(LocalDateTime.now().plusSeconds(refreshTokenExpiration));
+        storedRefreshToken.setExpiredAt(LocalDateTime.now().plusSeconds(effectiveRefreshExpiration));
         refreshTokenRepository.save(storedRefreshToken);
 
-        setRefreshTokenCookie(response, refreshToken, refreshTokenExpiration);
+        setRefreshTokenCookie(response, refreshToken, effectiveRefreshExpiration);
 
         ResLoginDTO result = new ResLoginDTO();
         result.setUser(userLogin);

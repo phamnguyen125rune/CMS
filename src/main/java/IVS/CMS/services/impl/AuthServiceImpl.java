@@ -24,8 +24,10 @@ import IVS.CMS.security.SecurityService;
 import IVS.CMS.services.AuthService;
 import IVS.CMS.services.AuthTokenService;
 import IVS.CMS.services.OAuthLoginTicketService;
+import IVS.CMS.services.SecuritySettingsService;
 import IVS.CMS.services.SessionEventService;
 import IVS.CMS.services.UserService;
+import IVS.CMS.services.dto.security.SecuritySettingsDTO.LockoutSettings;
 import IVS.CMS.services.dto.request.ReqLoginDTO;
 import IVS.CMS.services.dto.response.ResLoginDTO;
 import IVS.CMS.services.error.BadRequestException;
@@ -46,6 +48,7 @@ public class AuthServiceImpl implements AuthService {
     private final SessionEventService sessionEventService;
     private final LoginSecurityConfig loginSecurityConfig;
     private final ApplicationEventPublisher eventPublisher;
+    private final SecuritySettingsService securitySettingsService;
 
     @Override
     @Transactional
@@ -175,6 +178,10 @@ public class AuthServiceImpl implements AuthService {
         if (user.getDeletedAt() != null || !Boolean.TRUE.equals(user.getIsActive())) {
             throw new BadRequestException("Tài khoản đã bị khóa. Vui lòng liên hệ quản trị viên.");
         }
+        LockoutSettings lockout = securitySettingsService.getLockoutSettings();
+        if (!lockout.isEnabled()) {
+            return;
+        }
         LocalDateTime lockedUntil = user.getLockedUntil();
         if (lockedUntil == null) {
             return;
@@ -200,12 +207,24 @@ public class AuthServiceImpl implements AuthService {
                     401));
             return "Email hoặc mật khẩu không chính xác";
         }
+        LockoutSettings lockout = securitySettingsService.getLockoutSettings();
+        if (!lockout.isEnabled()) {
+            eventPublisher.publishEvent(new AuditLogEvent(
+                    user.getUserId(),
+                    "AUTH",
+                    user.getUserId(),
+                    "LOGIN_FAILED",
+                    Map.of("loginId", loginId != null ? loginId : user.getEmail()),
+                    Map.of("reason", "INVALID_CREDENTIALS"),
+                    401));
+            return "Email hoặc mật khẩu không chính xác";
+        }
         int failedAttempts = (user.getFailedLoginAttempts() != null ? user.getFailedLoginAttempts() : 0) + 1;
-        int remainingAttempts = loginSecurityConfig.getMaxLoginAttempts() - failedAttempts;
+        int remainingAttempts = lockout.getMaxAttempts() - failedAttempts;
 
         if (remainingAttempts <= 0) {
             int lockCount = (user.getLockCount() != null ? user.getLockCount() : 0) + 1;
-            long lockMinutes = loginSecurityConfig.resolveLockMinutes(lockCount);
+            long lockMinutes = securitySettingsService.resolveLockMinutes(lockCount);
             LocalDateTime lockedUntil = LocalDateTime.now().plusMinutes(lockMinutes);
 
             userRepository.updateLoginSecurity(user.getUserId(), 0, lockCount, lockedUntil);
