@@ -2,7 +2,9 @@ package IVS.CMS.services.impl;
 
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.Map;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -12,6 +14,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import IVS.CMS.audit.events.AuditLogEvent;
 import IVS.CMS.config.LoginSecurityConfig;
 import IVS.CMS.domain.RefreshToken;
 import IVS.CMS.domain.User;
@@ -42,6 +45,7 @@ public class AuthServiceImpl implements AuthService {
     private final RefreshTokenRepository refreshTokenRepository;
     private final SessionEventService sessionEventService;
     private final LoginSecurityConfig loginSecurityConfig;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Override
     @Transactional
@@ -56,7 +60,7 @@ public class AuthServiceImpl implements AuthService {
         try {
             authentication = authenticationManager.authenticate(authenticationToken);
         } catch (BadCredentialsException ex) {
-            throw new BadRequestException(recordFailedLogin(loginUser));
+            throw new BadRequestException(recordFailedLogin(loginUser, loginDTO.getLoginId()));
         }
 
         SecurityContextHolder.getContext().setAuthentication(authentication);
@@ -67,7 +71,16 @@ public class AuthServiceImpl implements AuthService {
         }
 
         userRepository.clearLoginFailures(currentUser.getUserId());
-        return authTokenService.issueTokens(currentUser, response);
+        ResLoginDTO result = authTokenService.issueTokens(currentUser, response);
+        eventPublisher.publishEvent(new AuditLogEvent(
+                currentUser.getUserId(),
+                "AUTH",
+                currentUser.getUserId(),
+                "LOGIN_SUCCESS",
+                Map.of("loginId", loginDTO.getLoginId()),
+                Map.of("userId", currentUser.getUserId(), "email", currentUser.getEmail()),
+                200));
+        return result;
     }
 
     @Override
@@ -77,7 +90,16 @@ public class AuthServiceImpl implements AuthService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new BadRequestException("Tài khoản Google không còn tồn tại"));
         ensureLoginAllowed(user);
-        return authTokenService.issueTokens(user, response);
+        ResLoginDTO result = authTokenService.issueTokens(user, response);
+        eventPublisher.publishEvent(new AuditLogEvent(
+                user.getUserId(),
+                "AUTH",
+                user.getUserId(),
+                "OAUTH_LOGIN_SUCCESS",
+                Map.of("provider", "google"),
+                Map.of("userId", user.getUserId(), "email", user.getEmail()),
+                200));
+        return result;
     }
 
     @Override
@@ -131,10 +153,19 @@ public class AuthServiceImpl implements AuthService {
             throw new BadRequestException("Access Token không hợp lệ");
         }
         User currentUser = userService.handleGetUserByEmailOrEmployeeCode(loginId);
+        Long userId = currentUser != null ? currentUser.getUserId() : null;
         if (currentUser != null) {
             refreshTokenRepository.deleteByUserId(currentUser.getUserId());
         }
         authTokenService.clearRefreshTokenCookie(response);
+        eventPublisher.publishEvent(new AuditLogEvent(
+                userId,
+                "AUTH",
+                userId != null ? userId : 0L,
+                "LOGOUT",
+                Map.of("loginId", loginId),
+                Map.of("message", "Đăng xuất thành công"),
+                200));
     }
 
     private void ensureLoginAllowed(User user) {
@@ -157,8 +188,16 @@ public class AuthServiceImpl implements AuthService {
         userRepository.clearLoginFailures(user.getUserId());
     }
 
-    private String recordFailedLogin(User user) {
+    private String recordFailedLogin(User user, String loginId) {
         if (user == null) {
+            eventPublisher.publishEvent(new AuditLogEvent(
+                    null,
+                    "AUTH",
+                    0L,
+                    "LOGIN_FAILED",
+                    Map.of("loginId", loginId != null ? loginId : ""),
+                    Map.of("reason", "UNKNOWN_ACCOUNT"),
+                    401));
             return "Email hoặc mật khẩu không chính xác";
         }
         int failedAttempts = (user.getFailedLoginAttempts() != null ? user.getFailedLoginAttempts() : 0) + 1;
@@ -171,12 +210,28 @@ public class AuthServiceImpl implements AuthService {
 
             userRepository.updateLoginSecurity(user.getUserId(), 0, lockCount, lockedUntil);
             sessionEventService.notifyAccountLocked(user.getUserId());
+            eventPublisher.publishEvent(new AuditLogEvent(
+                    user.getUserId(),
+                    "AUTH",
+                    user.getUserId(),
+                    "ACCOUNT_LOCKED",
+                    Map.of("loginId", loginId != null ? loginId : user.getEmail()),
+                    Map.of("lockCount", lockCount, "lockMinutes", lockMinutes, "lockedUntil", lockedUntil),
+                    423));
 
             return "Bạn đã nhập sai mật khẩu quá nhiều lần. Tài khoản bị khóa trong "
                     + lockMinutes + " phút.";
         }
         userRepository.updateLoginSecurity(user.getUserId(), failedAttempts,
                 user.getLockCount() != null ? user.getLockCount() : 0, null);
+        eventPublisher.publishEvent(new AuditLogEvent(
+                user.getUserId(),
+                "AUTH",
+                user.getUserId(),
+                "LOGIN_FAILED",
+                Map.of("loginId", loginId != null ? loginId : user.getEmail()),
+                Map.of("failedAttempts", failedAttempts, "remainingAttempts", remainingAttempts),
+                401));
         return "Email hoặc mật khẩu không chính xác. Bạn còn " + remainingAttempts + " lần thử.";
     }
 }
