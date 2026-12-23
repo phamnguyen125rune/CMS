@@ -14,6 +14,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import IVS.CMS.services.AuthOtpService;
 import IVS.CMS.services.AuthService;
+import IVS.CMS.services.CaptchaService;
 import IVS.CMS.services.SessionEventService;
 import IVS.CMS.services.UserService;
 import IVS.CMS.services.dto.request.ReqChangePasswordDTO;
@@ -24,6 +25,7 @@ import IVS.CMS.services.dto.request.ReqResetPasswordWithOtpDTO;
 import IVS.CMS.services.dto.request.ReqVerifyOtpDTO;
 import IVS.CMS.services.dto.response.ResLoginDTO;
 import IVS.CMS.services.dto.response.ResOtpVerifyDTO;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 
@@ -35,20 +37,27 @@ public class AuthController {
     private final UserService userService;
     private final AuthOtpService authOtpService;
     private final SessionEventService sessionEventService;
+    private final CaptchaService captchaService;
 
     public AuthController(
             AuthService authService,
             UserService userService,
             AuthOtpService authOtpService,
-            SessionEventService sessionEventService) {
+            SessionEventService sessionEventService,
+            CaptchaService captchaService) {
         this.authService = authService;
         this.userService = userService;
         this.authOtpService = authOtpService;
         this.sessionEventService = sessionEventService;
+        this.captchaService = captchaService;
     }
 
     @PostMapping("/auth/login")
-    public ResponseEntity<ResLoginDTO> login(@Valid @RequestBody ReqLoginDTO loginDTO, HttpServletResponse response) {
+    public ResponseEntity<ResLoginDTO> login(
+            @Valid @RequestBody ReqLoginDTO loginDTO,
+            HttpServletRequest request,
+            HttpServletResponse response) {
+        this.captchaService.verifyLoginCaptcha(loginDTO.getCaptchaToken(), loginDTO.getLoginId(), resolveClientIp(request));
         return ResponseEntity.ok(this.authService.login(loginDTO, response));
     }
 
@@ -87,7 +96,10 @@ public class AuthController {
     }
 
     @PostMapping("/auth/forgot-password/request-otp")
-    public ResponseEntity<Void> requestForgotPasswordOtp(@Valid @RequestBody ReqEmailDTO req) {
+    public ResponseEntity<Void> requestForgotPasswordOtp(
+            @Valid @RequestBody ReqEmailDTO req,
+            HttpServletRequest request) {
+        this.captchaService.verifyForgotPasswordCaptcha(req.getCaptchaToken(), resolveClientIp(request));
         this.authOtpService.sendForgotPasswordOtp(req.getEmail());
         return ResponseEntity.ok().build();
     }
@@ -101,5 +113,13 @@ public class AuthController {
     public ResponseEntity<Void> resetForgotPassword(@Valid @RequestBody ReqResetPasswordWithOtpDTO req) {
         this.authOtpService.resetPassword(req);
         return ResponseEntity.ok().build();
+    }
+
+    private String resolveClientIp(HttpServletRequest request) {
+        String forwarded = request.getHeader("X-Forwarded-For");
+        if (forwarded != null && !forwarded.isBlank()) {
+            return forwarded.split(",")[0].trim();
+        }
+        return request.getRemoteAddr();
     }
 }

@@ -21,5 +21,7 @@ public interface SecuritySettingsService {
 
     SecuritySettingsDTO.OtpSettings getOtpSettings();
 
+    SecuritySettingsDTO.CaptchaSettings getCaptchaSettings();
+
     long resolveLockMinutes(int lockCount);
 }

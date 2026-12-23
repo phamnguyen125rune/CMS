@@ -12,4 +12,10 @@ import lombok.NoArgsConstructor;
 public class PublicSecurityPolicyDTO {
     private boolean googleOAuthEnabled;
     private SecuritySettingsDTO.PasswordSettings passwordPolicy;
+    private boolean captchaEnabled;
+    private String captchaSiteKey;
+    private String captchaLoginMode;
+    private int captchaLoginFailThreshold;
+    private boolean captchaForgotPassword;
+    private boolean captchaContactForm;
 }

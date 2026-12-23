@@ -3,6 +3,7 @@ package IVS.CMS.services.impl;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
@@ -24,6 +25,7 @@ import IVS.CMS.security.SecurityService;
 import IVS.CMS.services.SecuritySettingsService;
 import IVS.CMS.services.dto.security.PublicSecurityPolicyDTO;
 import IVS.CMS.services.dto.security.SecuritySettingsDTO;
+import IVS.CMS.services.dto.security.SecuritySettingsDTO.CaptchaSettings;
 import IVS.CMS.services.dto.security.SecuritySettingsDTO.EnvStatus;
 import IVS.CMS.services.dto.security.SecuritySettingsDTO.LockoutSettings;
 import IVS.CMS.services.dto.security.SecuritySettingsDTO.OAuthSettings;
@@ -42,6 +44,9 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
     private static final String KEY_SESSION = "session";
     private static final String KEY_OAUTH = "oauth";
     private static final String KEY_OTP = "otp";
+    private static final String KEY_CAPTCHA = "captcha";
+
+    private static final Set<String> VALID_CAPTCHA_LOGIN_MODES = Set.of("OFF", "AFTER_FAILS", "ALWAYS");
 
     private final SecuritySettingsRepository securitySettingsRepository;
     private final ObjectMapper objectMapper;
@@ -88,6 +93,9 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
 
     @Value("${cloudinary.api-secret:}")
     private String cloudinaryApiSecret;
+
+    @Value("${CLOUDFLARE_TURNSTILE_SECRET_KEY:}")
+    private String turnstileSecretKey;
 
     private volatile SecuritySettingsDTO cachedSettings;
 
@@ -136,6 +144,7 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
         upsertSetting(KEY_SESSION, normalized.getSession(), "Cấu hình thời hạn Access/Refresh Token", currentUserId);
         upsertSetting(KEY_OAUTH, normalized.getOauth(), "Cấu hình đăng nhập Google OAuth2", currentUserId);
         upsertSetting(KEY_OTP, normalized.getOtp(), "Cấu hình mã OTP gửi qua email", currentUserId);
+        upsertSetting(KEY_CAPTCHA, normalized.getCaptcha(), "Cấu hình Cloudflare Turnstile (CAPTCHA tùy chọn)", currentUserId);
 
         cachedSettings = null;
         SecuritySettingsDTO updated = getSettings();
@@ -155,9 +164,16 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
     @Override
     public PublicSecurityPolicyDTO getPublicPolicy() {
         SecuritySettingsDTO settings = getSettings();
+        CaptchaSettings captcha = settings.getCaptcha();
         return PublicSecurityPolicyDTO.builder()
                 .googleOAuthEnabled(settings.getOauth().isGoogleEnabled())
                 .passwordPolicy(settings.getPassword())
+                .captchaEnabled(captcha.isEnabled() && !isBlank(captcha.getSiteKey()) && !isBlank(turnstileSecretKey))
+                .captchaSiteKey(captcha.getSiteKey())
+                .captchaLoginMode(captcha.getLoginMode())
+                .captchaLoginFailThreshold(captcha.getLoginFailThreshold())
+                .captchaForgotPassword(captcha.isForgotPassword())
+                .captchaContactForm(captcha.isContactForm())
                 .build();
     }
 
@@ -184,6 +200,11 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
     @Override
     public OtpSettings getOtpSettings() {
         return getSettings().getOtp();
+    }
+
+    @Override
+    public CaptchaSettings getCaptchaSettings() {
+        return getSettings().getCaptcha();
     }
 
     @Override
@@ -224,6 +245,7 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
                 case KEY_SESSION -> target.setSession(objectMapper.readValue(json, SessionSettings.class));
                 case KEY_OAUTH -> target.setOauth(objectMapper.readValue(json, OAuthSettings.class));
                 case KEY_OTP -> target.setOtp(objectMapper.readValue(json, OtpSettings.class));
+                case KEY_CAPTCHA -> target.setCaptcha(objectMapper.readValue(json, CaptchaSettings.class));
                 default -> {
                     // Ignore unknown keys for forward compatibility.
                 }
@@ -251,6 +273,7 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
                 .session(validateSession(req.getSession() != null ? req.getSession() : current.getSession()))
                 .oauth(validateOAuth(req.getOauth() != null ? req.getOauth() : current.getOauth()))
                 .otp(validateOtp(req.getOtp() != null ? req.getOtp() : current.getOtp()))
+                .captcha(validateCaptcha(req.getCaptcha() != null ? req.getCaptcha() : current.getCaptcha()))
                 .availableOAuthRoles(current.getAvailableOAuthRoles())
                 .envStatus(current.getEnvStatus())
                 .build();
@@ -361,6 +384,34 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
                 .build();
     }
 
+    private CaptchaSettings validateCaptcha(CaptchaSettings c) {
+        String loginMode = c.getLoginMode() != null ? c.getLoginMode().trim().toUpperCase(Locale.ROOT) : "";
+        if (!VALID_CAPTCHA_LOGIN_MODES.contains(loginMode)) {
+            throw new BadRequestException("Chế độ CAPTCHA đăng nhập không hợp lệ. Chỉ nhận OFF, AFTER_FAILS hoặc ALWAYS");
+        }
+        if (c.getLoginFailThreshold() < 1 || c.getLoginFailThreshold() > 10) {
+            throw new BadRequestException("Ngưỡng số lần sai để bật CAPTCHA phải trong khoảng 1 - 10");
+        }
+        String siteKey = c.getSiteKey() != null ? c.getSiteKey().trim() : "";
+        if (c.isEnabled()) {
+            if (isBlank(turnstileSecretKey)) {
+                throw new BadRequestException(
+                        "Chưa cấu hình CLOUDFLARE_TURNSTILE_SECRET_KEY trong .env nên chưa thể bật Turnstile.");
+            }
+            if (siteKey.isEmpty()) {
+                throw new BadRequestException("Vui lòng nhập Site Key của Cloudflare Turnstile khi bật CAPTCHA.");
+            }
+        }
+        return CaptchaSettings.builder()
+                .enabled(c.isEnabled())
+                .siteKey(siteKey)
+                .loginMode(loginMode)
+                .loginFailThreshold(c.getLoginFailThreshold())
+                .forgotPassword(c.isForgotPassword())
+                .contactForm(c.isContactForm())
+                .build();
+    }
+
     private SecuritySettingsDTO buildDefaults() {
         int accessMinutes = (int) Math.max(5, Math.min(1440, accessTokenValiditySeconds / 60));
         int refreshDays = (int) Math.max(1, Math.min(30, refreshTokenValiditySeconds / 86400));
@@ -396,6 +447,14 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
                         .maxAttempts(otpConfig.getMaxAttempts())
                         .resetTokenValidityMinutes((int) otpConfig.getResetTokenValidityInMinutes())
                         .build())
+                .captcha(CaptchaSettings.builder()
+                        .enabled(false)
+                        .siteKey("")
+                        .loginMode("AFTER_FAILS")
+                        .loginFailThreshold(3)
+                        .forgotPassword(true)
+                        .contactForm(true)
+                        .build())
                 .build();
     }
 
@@ -407,6 +466,7 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
                 .mailConfigured(!isBlank(mailUsername) && !isBlank(mailPassword))
                 .googleOAuthConfigured(!isBlank(googleClientId) && !isBlank(googleClientSecret))
                 .cloudinaryConfigured(!isBlank(cloudinaryCloudName) && !isBlank(cloudinaryApiKey) && !isBlank(cloudinaryApiSecret))
+                .turnstileSecretConfigured(!isBlank(turnstileSecretKey))
                 .build();
     }
 

@@ -18,6 +18,7 @@ public class SecuritySettingsDTO {
     private SessionSettings session;
     private OAuthSettings oauth;
     private OtpSettings otp;
+    private CaptchaSettings captcha;
     private List<String> availableOAuthRoles;
     private EnvStatus envStatus;
 
@@ -80,6 +81,19 @@ public class SecuritySettingsDTO {
     @Builder
     @NoArgsConstructor
     @AllArgsConstructor
+    public static class CaptchaSettings {
+        private boolean enabled;
+        private String siteKey;
+        private String loginMode;
+        private int loginFailThreshold;
+        private boolean forgotPassword;
+        private boolean contactForm;
+    }
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
     public static class EnvStatus {
         private boolean jwtSecretConfigured;
         private boolean refreshCookieSecure;
@@ -87,5 +101,6 @@ public class SecuritySettingsDTO {
         private boolean mailConfigured;
         private boolean googleOAuthConfigured;
         private boolean cloudinaryConfigured;
+        private boolean turnstileSecretConfigured;
     }
 }
