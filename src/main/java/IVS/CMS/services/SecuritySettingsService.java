@@ -1,6 +1,10 @@
 package IVS.CMS.services;
 
+import java.util.List;
+
 import IVS.CMS.services.dto.security.PublicSecurityPolicyDTO;
+import IVS.CMS.services.dto.security.RoleSecurityPolicyDTO;
+import IVS.CMS.services.dto.security.RoleSecurityPolicyUpdateDTO;
 import IVS.CMS.services.dto.security.SecuritySettingsDTO;
 
 public interface SecuritySettingsService {
@@ -22,6 +26,12 @@ public interface SecuritySettingsService {
     SecuritySettingsDTO.OtpSettings getOtpSettings();
 
     SecuritySettingsDTO.CaptchaSettings getCaptchaSettings();
+
+    SecuritySettingsDTO.MfaSettings getMfaSettings();
+
+    List<RoleSecurityPolicyDTO> getRolePolicies();
+
+    RoleSecurityPolicyDTO updateRolePolicy(long roleId, RoleSecurityPolicyUpdateDTO request);
 
     long resolveLockMinutes(int lockCount);
 }

@@ -133,6 +133,42 @@ public class SecurityService {
         return null;
     }
 
+    public String createMfaChallengeToken(long userId, String email, String purpose) {
+        Instant now = Instant.now();
+        Instant validity = now.plus(5, ChronoUnit.MINUTES);
+
+        JwtClaimsSet claims = JwtClaimsSet.builder()
+                .issuedAt(now)
+                .expiresAt(validity)
+                .subject(email)
+                .claim("token_type", "mfa_challenge")
+                .claim("purpose", purpose)
+                .claim("user_id", userId)
+                .build();
+
+        JwsHeader jwsHeader = JwsHeader.with(JWT_ALGORITHM).build();
+        return this.jwtEncoder.encode(JwtEncoderParameters.from(jwsHeader, claims)).getTokenValue();
+    }
+
+    public Jwt checkValidMfaChallengeToken(String token, String expectedPurpose) {
+        NimbusJwtDecoder jwtDecoder = NimbusJwtDecoder.withSecretKey(getSecretKey())
+                .macAlgorithm(JWT_ALGORITHM)
+                .build();
+        try {
+            Jwt jwt = jwtDecoder.decode(token);
+            if (!"mfa_challenge".equals(jwt.getClaimAsString("token_type"))) {
+                throw new BadCredentialsException("MFA ticket không hợp lệ");
+            }
+            if (expectedPurpose != null && !expectedPurpose.equals(jwt.getClaimAsString("purpose"))) {
+                throw new BadCredentialsException("Mục đích MFA ticket không khớp");
+            }
+            return jwt;
+        } catch (Exception e) {
+            log.warn("MFA challenge ticket validation failed: {}", e.getMessage());
+            throw new BadCredentialsException("Phiên xác thực 2FA đã hết hạn hoặc không hợp lệ", e);
+        }
+    }
+
     public Jwt checkValidRefreshToken(String token) {
         NimbusJwtDecoder jwtDecoder = NimbusJwtDecoder.withSecretKey(getSecretKey())
                 .macAlgorithm(JWT_ALGORITHM)

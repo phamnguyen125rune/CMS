@@ -15,27 +15,29 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import IVS.CMS.audit.events.AuditLogEvent;
-import IVS.CMS.config.LoginSecurityConfig;
 import IVS.CMS.domain.RefreshToken;
 import IVS.CMS.domain.User;
 import IVS.CMS.repositories.RefreshTokenRepository;
 import IVS.CMS.repositories.UserRepository;
+import IVS.CMS.security.RequestMetadataResolver;
 import IVS.CMS.security.SecurityService;
 import IVS.CMS.services.AuthService;
 import IVS.CMS.services.AuthTokenService;
+import IVS.CMS.services.MfaService;
+import IVS.CMS.services.MfaService.LoginMfaDecision;
+import IVS.CMS.services.MfaService.LoginMfaEvaluation;
 import IVS.CMS.services.OAuthLoginTicketService;
 import IVS.CMS.services.SecuritySettingsService;
 import IVS.CMS.services.SessionEventService;
 import IVS.CMS.services.UserService;
-import IVS.CMS.services.dto.security.SecuritySettingsDTO.LockoutSettings;
 import IVS.CMS.services.dto.request.ReqLoginDTO;
 import IVS.CMS.services.dto.response.ResLoginDTO;
+import IVS.CMS.services.dto.security.SecuritySettingsDTO.LockoutSettings;
 import IVS.CMS.services.error.BadRequestException;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import lombok.RequiredArgsConstructor;
 
 @Service
-@RequiredArgsConstructor
 public class AuthServiceImpl implements AuthService {
 
     private final AuthenticationManager authenticationManager;
@@ -46,9 +48,34 @@ public class AuthServiceImpl implements AuthService {
     private final UserRepository userRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final SessionEventService sessionEventService;
-    private final LoginSecurityConfig loginSecurityConfig;
     private final ApplicationEventPublisher eventPublisher;
     private final SecuritySettingsService securitySettingsService;
+    private final MfaService mfaService;
+
+    public AuthServiceImpl(
+            AuthenticationManager authenticationManager,
+            SecurityService securityService,
+            AuthTokenService authTokenService,
+            OAuthLoginTicketService oauthLoginTicketService,
+            UserService userService,
+            UserRepository userRepository,
+            RefreshTokenRepository refreshTokenRepository,
+            SessionEventService sessionEventService,
+            ApplicationEventPublisher eventPublisher,
+            SecuritySettingsService securitySettingsService,
+            MfaService mfaService) {
+        this.authenticationManager = authenticationManager;
+        this.securityService = securityService;
+        this.authTokenService = authTokenService;
+        this.oauthLoginTicketService = oauthLoginTicketService;
+        this.userService = userService;
+        this.userRepository = userRepository;
+        this.refreshTokenRepository = refreshTokenRepository;
+        this.sessionEventService = sessionEventService;
+        this.eventPublisher = eventPublisher;
+        this.securitySettingsService = securitySettingsService;
+        this.mfaService = mfaService;
+    }
 
     @Override
     @Transactional
@@ -74,15 +101,17 @@ public class AuthServiceImpl implements AuthService {
         }
 
         userRepository.clearLoginFailures(currentUser.getUserId());
-        ResLoginDTO result = authTokenService.issueTokens(currentUser, response);
-        eventPublisher.publishEvent(new AuditLogEvent(
-                currentUser.getUserId(),
-                "AUTH",
-                currentUser.getUserId(),
-                "LOGIN_SUCCESS",
-                Map.of("loginId", loginDTO.getLoginId()),
-                Map.of("userId", currentUser.getUserId(), "email", currentUser.getEmail()),
-                200));
+        ResLoginDTO result = finalizeLoginWithMfa(currentUser, response);
+        if (!Boolean.TRUE.equals(result.getMfaRequired()) && !Boolean.TRUE.equals(result.getMfaSetupRequired())) {
+            eventPublisher.publishEvent(new AuditLogEvent(
+                    currentUser.getUserId(),
+                    "AUTH",
+                    currentUser.getUserId(),
+                    "LOGIN_SUCCESS",
+                    Map.of("loginId", loginDTO.getLoginId()),
+                    Map.of("userId", currentUser.getUserId(), "email", currentUser.getEmail()),
+                    200));
+        }
         return result;
     }
 
@@ -93,43 +122,78 @@ public class AuthServiceImpl implements AuthService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new BadRequestException("Tài khoản Google không còn tồn tại"));
         ensureLoginAllowed(user);
-        ResLoginDTO result = authTokenService.issueTokens(user, response);
-        eventPublisher.publishEvent(new AuditLogEvent(
-                user.getUserId(),
-                "AUTH",
-                user.getUserId(),
-                "OAUTH_LOGIN_SUCCESS",
-                Map.of("provider", "google"),
-                Map.of("userId", user.getUserId(), "email", user.getEmail()),
-                200));
+        ResLoginDTO result = finalizeLoginWithMfa(user, response);
+        if (!Boolean.TRUE.equals(result.getMfaRequired()) && !Boolean.TRUE.equals(result.getMfaSetupRequired())) {
+            eventPublisher.publishEvent(new AuditLogEvent(
+                    user.getUserId(),
+                    "AUTH",
+                    user.getUserId(),
+                    "OAUTH_LOGIN_SUCCESS",
+                    Map.of("provider", "google"),
+                    Map.of("userId", user.getUserId(), "email", user.getEmail()),
+                    200));
+        }
         return result;
     }
 
     @Override
     @Transactional
     public ResLoginDTO refresh(String refreshToken, HttpServletResponse response) {
+        return refresh(refreshToken, RequestMetadataResolver.currentRequest(), response);
+    }
+
+    @Override
+    @Transactional
+    public ResLoginDTO refresh(String refreshToken, HttpServletRequest request, HttpServletResponse response) {
         if (refreshToken == null || "abc".equals(refreshToken)) {
             throw new BadRequestException("Bạn không có Refresh token ở cookie");
         }
 
-        Jwt decodedToken = securityService.checkValidRefreshToken(refreshToken);
+        Jwt decodedToken;
+        try {
+            decodedToken = securityService.checkValidRefreshToken(refreshToken);
+        } catch (RuntimeException ex) {
+            authTokenService.clearRefreshTokenCookie(response);
+            throw new BadRequestException("Refresh Token không hợp lệ hoặc đã hết hạn");
+        }
         String email = decodedToken.getSubject();
 
         RefreshToken tokenInDb = refreshTokenRepository.findByTokenAndEmail(refreshToken, email)
-                .orElseThrow(() -> new BadRequestException("Refresh token không tồn tại hoặc đã thu hồi"));
+                .orElseThrow(() -> {
+                    authTokenService.clearRefreshTokenCookie(response);
+                    return new BadRequestException("Refresh token không tồn tại hoặc đã thu hồi");
+                });
 
-        if (tokenInDb.getExpiredAt().isBefore(LocalDateTime.now())) {
-            refreshTokenRepository.deleteByUserId(tokenInDb.getUserId());
+        if (tokenInDb.getRevokedAt() != null) {
+            refreshTokenRepository.revokeFamily(tokenInDb.getTokenFamilyId(), tokenInDb.getUserId());
+            authTokenService.clearRefreshTokenCookie(response);
+            eventPublisher.publishEvent(new AuditLogEvent(
+                    tokenInDb.getUserId(),
+                    "AUTH",
+                    tokenInDb.getUserId(),
+                    "TOKEN_REUSE_DETECTED",
+                    Map.of("tokenFamilyId", tokenInDb.getTokenFamilyId() != null ? tokenInDb.getTokenFamilyId() : ""),
+                    Map.of("revokedFamily", true),
+                    401));
+            throw new BadRequestException("Phát hiện sử dụng lại Refresh Token. Toàn bộ phiên trên thiết bị này đã bị thu hồi.");
+        }
+
+        if (tokenInDb.getExpiredAt() != null && tokenInDb.getExpiredAt().isBefore(LocalDateTime.now())) {
+            if (tokenInDb.getRefreshTokenId() != null) {
+                refreshTokenRepository.revokeById(tokenInDb.getRefreshTokenId(), tokenInDb.getUserId());
+            }
+            authTokenService.clearRefreshTokenCookie(response);
             throw new BadRequestException("Refresh token đã hết hạn");
         }
 
         User currentUser = userService.handleGetUserByEmailOrEmployeeCode(email);
         if (currentUser == null || currentUser.getDeletedAt() != null
                 || !Boolean.TRUE.equals(currentUser.getIsActive())) {
+            authTokenService.clearRefreshTokenCookie(response);
             throw new BadRequestException("Tài khoản không tồn tại hoặc đã bị khóa");
         }
 
-        return authTokenService.issueTokens(currentUser, response);
+        return authTokenService.rotateTokens(currentUser, tokenInDb, request, response);
     }
 
     @Override
@@ -151,6 +215,12 @@ public class AuthServiceImpl implements AuthService {
     @Override
     @Transactional
     public void logout(HttpServletResponse response) {
+        logout(RequestMetadataResolver.currentRequest(), null, response);
+    }
+
+    @Override
+    @Transactional
+    public void logout(HttpServletRequest request, String refreshTokenCookie, HttpServletResponse response) {
         String loginId = SecurityService.getCurrentUserLogin().orElse("");
         if (loginId.isEmpty()) {
             throw new BadRequestException("Access Token không hợp lệ");
@@ -158,7 +228,22 @@ public class AuthServiceImpl implements AuthService {
         User currentUser = userService.handleGetUserByEmailOrEmployeeCode(loginId);
         Long userId = currentUser != null ? currentUser.getUserId() : null;
         if (currentUser != null) {
-            refreshTokenRepository.deleteByUserId(currentUser.getUserId());
+            String normalizedCookie = refreshTokenCookie != null && !"abc".equals(refreshTokenCookie)
+                    ? refreshTokenCookie
+                    : null;
+            if (normalizedCookie != null) {
+                refreshTokenRepository.findByTokenAndEmail(normalizedCookie, currentUser.getEmail())
+                        .ifPresent(token -> refreshTokenRepository.revokeById(token.getRefreshTokenId(), userId));
+            } else {
+                String deviceId = RequestMetadataResolver.resolveDeviceId(request);
+                if (deviceId != null) {
+                    refreshTokenRepository.findActiveByUserId(userId).stream()
+                            .filter(rt -> deviceId.equals(rt.getDeviceId()))
+                            .forEach(rt -> refreshTokenRepository.revokeById(rt.getRefreshTokenId(), userId));
+                } else {
+                    refreshTokenRepository.deleteByUserId(userId);
+                }
+            }
         }
         authTokenService.clearRefreshTokenCookie(response);
         eventPublisher.publishEvent(new AuditLogEvent(
@@ -169,6 +254,28 @@ public class AuthServiceImpl implements AuthService {
                 Map.of("loginId", loginId),
                 Map.of("message", "Đăng xuất thành công"),
                 200));
+    }
+
+    private ResLoginDTO finalizeLoginWithMfa(User user, HttpServletResponse response) {
+        LoginMfaEvaluation eval = mfaService.evaluateLoginMfa(user);
+        if (eval.decision() == LoginMfaDecision.VERIFY) {
+            ResLoginDTO challenge = new ResLoginDTO();
+            challenge.setMfaRequired(true);
+            challenge.setMfaTicket(securityService.createMfaChallengeToken(user.getUserId(), user.getEmail(), "verify"));
+            return challenge;
+        }
+        if (eval.decision() == LoginMfaDecision.SETUP_REQUIRED) {
+            ResLoginDTO challenge = new ResLoginDTO();
+            challenge.setMfaSetupRequired(true);
+            challenge.setMfaTicket(securityService.createMfaChallengeToken(user.getUserId(), user.getEmail(), "setup"));
+            return challenge;
+        }
+        ResLoginDTO result = authTokenService.issueTokens(user, response);
+        if (eval.decision() == LoginMfaDecision.GRACE_PERIOD) {
+            result.setMfaSetupRecommended(true);
+            result.setMfaGraceDeadline(eval.graceDeadline());
+        }
+        return result;
     }
 
     private void ensureLoginAllowed(User user) {

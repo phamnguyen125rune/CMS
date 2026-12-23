@@ -19,6 +19,7 @@ public class SecuritySettingsDTO {
     private OAuthSettings oauth;
     private OtpSettings otp;
     private CaptchaSettings captcha;
+    private MfaSettings mfa;
     private List<String> availableOAuthRoles;
     private EnvStatus envStatus;
 
@@ -94,6 +95,16 @@ public class SecuritySettingsDTO {
     @Builder
     @NoArgsConstructor
     @AllArgsConstructor
+    public static class MfaSettings {
+        private boolean enabled;
+        private int gracePeriodDays;
+        private boolean recoveryCodesEnabled;
+    }
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
     public static class EnvStatus {
         private boolean jwtSecretConfigured;
         private boolean refreshCookieSecure;
@@ -102,5 +113,6 @@ public class SecuritySettingsDTO {
         private boolean googleOAuthConfigured;
         private boolean cloudinaryConfigured;
         private boolean turnstileSecretConfigured;
+        private boolean totpEncryptionKeyConfigured;
     }
 }

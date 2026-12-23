@@ -1,7 +1,8 @@
 package IVS.CMS.services.dto.response;
 
-import java.util.List;
+import java.time.LocalDateTime;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 import lombok.AllArgsConstructor;
@@ -11,12 +12,19 @@ import lombok.Setter;
 
 @Getter
 @Setter
+@JsonInclude(JsonInclude.Include.NON_NULL)
 public class ResLoginDTO {
     @JsonProperty("access_token")
     private String accessToken;
 
     @JsonProperty("expires_in")
     private Long expiresIn;
+
+    private Boolean mfaRequired;
+    private Boolean mfaSetupRequired;
+    private String mfaTicket;
+    private Boolean mfaSetupRecommended;
+    private LocalDateTime mfaGraceDeadline;
 
     private UserLogin user;
 

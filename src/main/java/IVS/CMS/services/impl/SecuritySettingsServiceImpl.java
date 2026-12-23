@@ -20,14 +20,19 @@ import IVS.CMS.audit.events.AuditLogEvent;
 import IVS.CMS.config.LoginSecurityConfig;
 import IVS.CMS.config.OtpConfig;
 import IVS.CMS.config.PasswordPolicyConfig;
+import IVS.CMS.domain.RoleSecurityPolicy;
 import IVS.CMS.repositories.SecuritySettingsRepository;
+import IVS.CMS.security.SecretEncryptionService;
 import IVS.CMS.security.SecurityService;
 import IVS.CMS.services.SecuritySettingsService;
 import IVS.CMS.services.dto.security.PublicSecurityPolicyDTO;
+import IVS.CMS.services.dto.security.RoleSecurityPolicyDTO;
+import IVS.CMS.services.dto.security.RoleSecurityPolicyUpdateDTO;
 import IVS.CMS.services.dto.security.SecuritySettingsDTO;
 import IVS.CMS.services.dto.security.SecuritySettingsDTO.CaptchaSettings;
 import IVS.CMS.services.dto.security.SecuritySettingsDTO.EnvStatus;
 import IVS.CMS.services.dto.security.SecuritySettingsDTO.LockoutSettings;
+import IVS.CMS.services.dto.security.SecuritySettingsDTO.MfaSettings;
 import IVS.CMS.services.dto.security.SecuritySettingsDTO.OAuthSettings;
 import IVS.CMS.services.dto.security.SecuritySettingsDTO.OtpSettings;
 import IVS.CMS.services.dto.security.SecuritySettingsDTO.PasswordSettings;
@@ -45,8 +50,10 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
     private static final String KEY_OAUTH = "oauth";
     private static final String KEY_OTP = "otp";
     private static final String KEY_CAPTCHA = "captcha";
+    private static final String KEY_MFA = "mfa";
 
     private static final Set<String> VALID_CAPTCHA_LOGIN_MODES = Set.of("OFF", "AFTER_FAILS", "ALWAYS");
+    private static final Set<String> VALID_MFA_MODES = Set.of("OFF", "OPTIONAL", "REQUIRED");
 
     private final SecuritySettingsRepository securitySettingsRepository;
     private final ObjectMapper objectMapper;
@@ -54,6 +61,7 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
     private final LoginSecurityConfig loginSecurityConfig;
     private final PasswordPolicyConfig passwordPolicyConfig;
     private final OtpConfig otpConfig;
+    private final SecretEncryptionService secretEncryptionService;
 
     @Value("${CMS.jwt.base64-secret:}")
     private String jwtSecret;
@@ -105,13 +113,15 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
             ApplicationEventPublisher eventPublisher,
             LoginSecurityConfig loginSecurityConfig,
             PasswordPolicyConfig passwordPolicyConfig,
-            OtpConfig otpConfig) {
+            OtpConfig otpConfig,
+            SecretEncryptionService secretEncryptionService) {
         this.securitySettingsRepository = securitySettingsRepository;
         this.objectMapper = objectMapper;
         this.eventPublisher = eventPublisher;
         this.loginSecurityConfig = loginSecurityConfig;
         this.passwordPolicyConfig = passwordPolicyConfig;
         this.otpConfig = otpConfig;
+        this.secretEncryptionService = secretEncryptionService;
     }
 
     @Override
@@ -145,6 +155,7 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
         upsertSetting(KEY_OAUTH, normalized.getOauth(), "Cấu hình đăng nhập Google OAuth2", currentUserId);
         upsertSetting(KEY_OTP, normalized.getOtp(), "Cấu hình mã OTP gửi qua email", currentUserId);
         upsertSetting(KEY_CAPTCHA, normalized.getCaptcha(), "Cấu hình Cloudflare Turnstile (CAPTCHA tùy chọn)", currentUserId);
+        upsertSetting(KEY_MFA, normalized.getMfa(), "Cấu hình xác thực 2 lớp (2FA / TOTP)", currentUserId);
 
         cachedSettings = null;
         SecuritySettingsDTO updated = getSettings();
@@ -208,6 +219,81 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
     }
 
     @Override
+    public MfaSettings getMfaSettings() {
+        return getSettings().getMfa();
+    }
+
+    @Override
+    public List<RoleSecurityPolicyDTO> getRolePolicies() {
+        List<RoleSecurityPolicyDTO> policies = securitySettingsRepository.findRolePolicies();
+        for (RoleSecurityPolicyDTO dto : policies) {
+            dto.setProtected(loginSecurityConfig.isProtectedRoleName(dto.getRoleName()));
+        }
+        return policies;
+    }
+
+    @Override
+    @Transactional
+    public RoleSecurityPolicyDTO updateRolePolicy(long roleId, RoleSecurityPolicyUpdateDTO request) {
+        if (request == null) {
+            throw new BadRequestException("Dữ liệu chính sách vai trò không được để trống");
+        }
+        String roleName = securitySettingsRepository.findActiveRoleNameById(roleId)
+                .orElseThrow(() -> new BadRequestException("Vai trò không tồn tại hoặc đã bị khóa"));
+
+        String mfaMode = request.getMfaMode() != null
+                ? request.getMfaMode().trim().toUpperCase(Locale.ROOT)
+                : "OFF";
+        if (!VALID_MFA_MODES.contains(mfaMode)) {
+            throw new BadRequestException("Chế độ 2FA không hợp lệ. Chỉ nhận OFF, OPTIONAL hoặc REQUIRED");
+        }
+        int maxSessions = request.getMaxSessions();
+        if (maxSessions < 0 || maxSessions > 20) {
+            throw new BadRequestException("Giới hạn phiên đăng nhập phải trong khoảng 0 (không giới hạn) - 20");
+        }
+
+        if ("REQUIRED".equals(mfaMode)) {
+            if (!secretEncryptionService.isConfigured()) {
+                throw new BadRequestException("Chưa cấu hình TOTP_ENCRYPTION_KEY trong .env nên chưa thể bắt buộc 2FA.");
+            }
+            if (loginSecurityConfig.isProtectedRoleName(roleName)) {
+                long verifiedCount = securitySettingsRepository.countVerifiedMfaUsersByRoleId(roleId);
+                if (verifiedCount <= 0) {
+                    throw new BadRequestException(
+                            "Chống tự khóa Admin: Cần ít nhất 1 tài khoản thuộc vai trò '" + roleName
+                                    + "' đã bật 2FA trước khi đặt chế độ Bắt buộc.");
+                }
+            }
+        }
+
+        RoleSecurityPolicy previous = securitySettingsRepository.findRolePolicyByRoleId(roleId).orElse(null);
+        Long actorId = SecurityService.getCurrentUserId().orElse(null);
+        securitySettingsRepository.upsertRolePolicy(roleId, mfaMode, maxSessions, actorId);
+
+        RoleSecurityPolicyDTO updated = getRolePolicies().stream()
+                .filter(p -> p.getRoleId() == roleId)
+                .findFirst()
+                .orElse(RoleSecurityPolicyDTO.builder()
+                        .roleId(roleId)
+                        .roleName(roleName)
+                        .isProtected(loginSecurityConfig.isProtectedRoleName(roleName))
+                        .mfaMode(mfaMode)
+                        .maxSessions(maxSessions)
+                        .build());
+
+        eventPublisher.publishEvent(new AuditLogEvent(
+                actorId,
+                "ROLE_SECURITY_POLICY",
+                roleId,
+                "UPDATE",
+                previous,
+                updated,
+                200));
+
+        return updated;
+    }
+
+    @Override
     public long resolveLockMinutes(int lockCount) {
         List<Long> durations = getLockoutSettings().getDurationsMinutes();
         if (durations == null || durations.isEmpty()) {
@@ -246,6 +332,7 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
                 case KEY_OAUTH -> target.setOauth(objectMapper.readValue(json, OAuthSettings.class));
                 case KEY_OTP -> target.setOtp(objectMapper.readValue(json, OtpSettings.class));
                 case KEY_CAPTCHA -> target.setCaptcha(objectMapper.readValue(json, CaptchaSettings.class));
+                case KEY_MFA -> target.setMfa(objectMapper.readValue(json, MfaSettings.class));
                 default -> {
                     // Ignore unknown keys for forward compatibility.
                 }
@@ -274,6 +361,7 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
                 .oauth(validateOAuth(req.getOauth() != null ? req.getOauth() : current.getOauth()))
                 .otp(validateOtp(req.getOtp() != null ? req.getOtp() : current.getOtp()))
                 .captcha(validateCaptcha(req.getCaptcha() != null ? req.getCaptcha() : current.getCaptcha()))
+                .mfa(validateMfa(req.getMfa() != null ? req.getMfa() : current.getMfa()))
                 .availableOAuthRoles(current.getAvailableOAuthRoles())
                 .envStatus(current.getEnvStatus())
                 .build();
@@ -412,6 +500,21 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
                 .build();
     }
 
+    private MfaSettings validateMfa(MfaSettings m) {
+        if (m.getGracePeriodDays() < 0 || m.getGracePeriodDays() > 30) {
+            throw new BadRequestException("Thời gian ân hạn 2FA phải trong khoảng 0 - 30 ngày");
+        }
+        if (m.isEnabled() && !secretEncryptionService.isConfigured()) {
+            throw new BadRequestException(
+                    "Chưa cấu hình TOTP_ENCRYPTION_KEY trong .env nên chưa thể bật xác thực 2 lớp (2FA).");
+        }
+        return MfaSettings.builder()
+                .enabled(m.isEnabled())
+                .gracePeriodDays(m.getGracePeriodDays())
+                .recoveryCodesEnabled(m.isRecoveryCodesEnabled())
+                .build();
+    }
+
     private SecuritySettingsDTO buildDefaults() {
         int accessMinutes = (int) Math.max(5, Math.min(1440, accessTokenValiditySeconds / 60));
         int refreshDays = (int) Math.max(1, Math.min(30, refreshTokenValiditySeconds / 86400));
@@ -455,6 +558,11 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
                         .forgotPassword(true)
                         .contactForm(true)
                         .build())
+                .mfa(MfaSettings.builder()
+                        .enabled(false)
+                        .gracePeriodDays(7)
+                        .recoveryCodesEnabled(true)
+                        .build())
                 .build();
     }
 
@@ -467,6 +575,7 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
                 .googleOAuthConfigured(!isBlank(googleClientId) && !isBlank(googleClientSecret))
                 .cloudinaryConfigured(!isBlank(cloudinaryCloudName) && !isBlank(cloudinaryApiKey) && !isBlank(cloudinaryApiSecret))
                 .turnstileSecretConfigured(!isBlank(turnstileSecretKey))
+                .totpEncryptionKeyConfigured(secretEncryptionService.isConfigured())
                 .build();
     }
 
