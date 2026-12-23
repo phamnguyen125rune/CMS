@@ -8,4 +8,6 @@ public interface FileUploadService {
     String uploadReplyImage(MultipartFile file);
 
     void deleteAvatar(String filePath);
+
+    String uploadCv(MultipartFile file);
 }

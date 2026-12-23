@@ -43,23 +43,11 @@ public class AuthOtpServiceImpl implements AuthOtpService {
     private final UserService userService;
     private final OtpConfig otpConfig;
 
-    @Value("${CMS.mail.from:ivs.cms.1@gmail.com}")
-    private String mailFrom;
-
     @Value("${spring.mail.username:}")
     private String mailUsername;
 
     @Value("${spring.mail.password:}")
     private String mailPassword;
-
-    @Value("${CMS.otp.validity-in-minutes:5}")
-    private long otpValidityMinutes;
-
-    @Value("${CMS.otp.resend-delay-in-seconds:60}")
-    private long resendDelaySeconds;
-
-    @Value("${CMS.otp.reset-token-validity-in-minutes:10}")
-    private long resetTokenValidityMinutes;
 
     public AuthOtpServiceImpl(
             JavaMailSender mailSender,
@@ -132,7 +120,7 @@ public class AuthOtpServiceImpl implements AuthOtpService {
         PendingOtp pendingOtp = requireValidOtp(normalizedEmail, PURPOSE_RESET_PASSWORD, otp);
         String resetToken = UUID.randomUUID().toString();
         pendingOtp.setResetToken(resetToken);
-        pendingOtp.setResetTokenExpiresAt(Instant.now().plusSeconds(resetTokenValidityMinutes * 60));
+        pendingOtp.setResetTokenExpiresAt(Instant.now().plusSeconds(otpConfig.getResetTokenValidityInMinutes() * 60));
         return new ResOtpVerifyDTO(normalizedEmail, resetToken);
     }
 
@@ -177,8 +165,8 @@ public class AuthOtpServiceImpl implements AuthOtpService {
         pendingOtp.setEmail(email);
         pendingOtp.setPurpose(purpose);
         pendingOtp.setCode(code);
-        pendingOtp.setExpiresAt(now.plusSeconds(otpValidityMinutes * 60));
-        pendingOtp.setNextResendAt(now.plusSeconds(resendDelaySeconds));
+        pendingOtp.setExpiresAt(now.plusSeconds(otpConfig.getValidityInMinutes() * 60));
+        pendingOtp.setNextResendAt(now.plusSeconds(otpConfig.getResendDelayInSeconds()));
         return pendingOtp;
     }
 
@@ -208,11 +196,12 @@ public class AuthOtpServiceImpl implements AuthOtpService {
             throw new BadRequestException("Chưa cấu hình Gmail App Password cho hệ thống");
         }
 
+        String senderAddress = isBlank(otpConfig.getMailFrom()) ? mailUsername : otpConfig.getMailFrom();
         SimpleMailMessage message = new SimpleMailMessage();
-        message.setFrom(mailFrom);
+        message.setFrom(senderAddress);
         message.setTo(email);
         message.setSubject(subject);
-        message.setText(body + "\n\nMã có hiệu lực trong " + otpValidityMinutes + " phút.");
+        message.setText(body + "\n\nMã có hiệu lực trong " + otpConfig.getValidityInMinutes() + " phút.");
 
         try {
             if (this.mailSender instanceof JavaMailSenderImpl javaMailSender) {
