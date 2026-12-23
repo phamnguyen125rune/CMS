@@ -10,7 +10,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataAccessException;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,6 +20,7 @@ import IVS.CMS.audit.events.AuditLogEvent;
 import IVS.CMS.config.LoginSecurityConfig;
 import IVS.CMS.config.OtpConfig;
 import IVS.CMS.config.PasswordPolicyConfig;
+import IVS.CMS.repositories.SecuritySettingsRepository;
 import IVS.CMS.security.SecurityService;
 import IVS.CMS.services.SecuritySettingsService;
 import IVS.CMS.services.dto.security.PublicSecurityPolicyDTO;
@@ -47,7 +47,7 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
     private static final String KEY_OAUTH = "oauth";
     private static final String KEY_OTP = "otp";
 
-    private final JdbcTemplate jdbcTemplate;
+    private final SecuritySettingsRepository securitySettingsRepository;
     private final ObjectMapper objectMapper;
     private final ApplicationEventPublisher eventPublisher;
     private final LoginSecurityConfig loginSecurityConfig;
@@ -96,13 +96,13 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
     private volatile SecuritySettingsDTO cachedSettings;
 
     public SecuritySettingsServiceImpl(
-            JdbcTemplate jdbcTemplate,
+            SecuritySettingsRepository securitySettingsRepository,
             ObjectMapper objectMapper,
             ApplicationEventPublisher eventPublisher,
             LoginSecurityConfig loginSecurityConfig,
             PasswordPolicyConfig passwordPolicyConfig,
             OtpConfig otpConfig) {
-        this.jdbcTemplate = jdbcTemplate;
+        this.securitySettingsRepository = securitySettingsRepository;
         this.objectMapper = objectMapper;
         this.eventPublisher = eventPublisher;
         this.loginSecurityConfig = loginSecurityConfig;
@@ -211,16 +211,11 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
         boolean dbReady = false;
 
         try {
-            List<Map<String, Object>> rows = jdbcTemplate.queryForList(
-                    "SELECT setting_key, setting_value_json FROM security_settings");
+            Map<String, String> rows = securitySettingsRepository.findAllSettings();
             dbReady = true;
 
-            for (Map<String, Object> row : rows) {
-                String key = String.valueOf(row.get("setting_key"));
-                Object rawJson = row.get("setting_value_json");
-                if (rawJson != null) {
-                    applySetting(defaults, key, String.valueOf(rawJson));
-                }
+            for (Map.Entry<String, String> entry : rows.entrySet()) {
+                applySetting(defaults, entry.getKey(), entry.getValue());
             }
         } catch (DataAccessException ex) {
             log.info("security_settings table is not ready yet; using config defaults ({})", ex.getMessage());
@@ -235,9 +230,7 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
 
     private List<String> loadSelectableOAuthRoles() {
         try {
-            List<String> roleNames = jdbcTemplate.queryForList(
-                    "SELECT role_name FROM roles WHERE is_active = TRUE ORDER BY role_id ASC",
-                    String.class);
+            List<String> roleNames = securitySettingsRepository.findActiveRoleNames();
             return roleNames.stream()
                     .filter(name -> name != null && !name.isBlank())
                     .filter(name -> !loginSecurityConfig.isProtectedRoleName(name))
@@ -274,15 +267,7 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
             throw new BadRequestException("Không thể tuần tự hóa cấu hình '" + key + "'");
         }
 
-        String sql = """
-                INSERT INTO security_settings (setting_key, setting_value_json, description, created_by, updated_by)
-                VALUES (?, CAST(? AS JSON), ?, ?, ?)
-                ON DUPLICATE KEY UPDATE
-                    setting_value_json = VALUES(setting_value_json),
-                    description = VALUES(description),
-                    updated_by = VALUES(updated_by)
-                """;
-        jdbcTemplate.update(sql, key, json, description, userId, userId);
+        securitySettingsRepository.upsertSetting(key, json, description, userId);
     }
 
     private SecuritySettingsDTO mergeAndValidate(SecuritySettingsDTO current, SecuritySettingsDTO req) {
@@ -364,11 +349,7 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
         if (loginSecurityConfig.isProtectedRoleName(defaultRole)) {
             throw new BadRequestException("Không được gán vai trò quản trị đặc quyền làm mặc định cho Google OAuth");
         }
-        Integer roleCount = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM roles WHERE role_name = ? AND is_active = TRUE",
-                Integer.class,
-                defaultRole);
-        if (roleCount == null || roleCount == 0) {
+        if (!securitySettingsRepository.existsActiveRoleByName(defaultRole)) {
             throw new BadRequestException("Vai trò mặc định không tồn tại hoặc đã bị khóa: " + defaultRole);
         }
         List<String> domains = o.getAllowedDomains() == null
