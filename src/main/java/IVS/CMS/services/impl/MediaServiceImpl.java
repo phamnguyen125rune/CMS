@@ -232,9 +232,7 @@ public class MediaServiceImpl implements MediaService {
 
         @Override
         public void delete(long id) {
-
-                Media media = mediaRepository.findById(id)
-                        .orElseThrow(() -> new ResourceNotFoundException("File không tồn tại"));
+                Media media = mediaRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("File không tồn tại"));
 
                 if (mediaRepository.existsInPostMedia(id)) {
                         throw new BadRequestException("File đang được sử dụng trong bài viết");
@@ -245,85 +243,80 @@ public class MediaServiceImpl implements MediaService {
                 try {
                         if (publicId != null && !publicId.isBlank() && !publicId.startsWith("http")) {
 
-                                String mimeType = media.getMimeType() != null
-                                        ? media.getMimeType().toLowerCase(Locale.ROOT)
-                                        : "";
-
-                                String resourceType = mimeType.startsWith("video/")
-                                        ? "video"
-                                        : "image";
-
-                                System.out.println("========== DELETE CLOUDINARY ==========");
-                                System.out.println("Media ID: " + id);
-                                System.out.println("File name: " + media.getFileName());
-                                System.out.println("Mime type: " + mimeType);
-                                System.out.println("Public ID: " + publicId);
-                                System.out.println("Resource Type: " + resourceType);
-
+                                String mimeType = media.getMimeType() != null ? media.getMimeType().toLowerCase(Locale.ROOT) : "";
+                                String resourceType = mimeType.startsWith("video/") ? "video" : "image";
                                 Map<?, ?> result = destroyCloudinaryWithRetry(publicId, resourceType);
-
-                                System.out.println("Cloudinary result: " + result);
-
                                 Object status = result.get("result");
 
                                 if (!"ok".equals(status) && !"not found".equals(status)) {
-                                        throw new RuntimeException(
-                                                "Cloudinary không xóa được file: " + result);
+                                        throw new RuntimeException("Cloudinary không xóa được file");
                                 }
                         }
 
                         mediaRepository.delete(media);
 
-                        System.out.println("Deleted media successfully: " + id);
-
                 } catch (Exception e) {
-                        System.err.println("DELETE MEDIA ERROR: " + id);
-                        e.printStackTrace();
-
                         throw new RuntimeException("Không thể xóa file: " + e.getMessage(), e);
                 }
         }
 
         private Map<?, ?> destroyCloudinaryWithRetry(String publicId, String resourceType) {
-                int maxAttempts = 3;
-
+        
+                int maxAttempts = "video".equalsIgnoreCase(resourceType) ? 3 : 1;
+        
                 for (int attempt = 1; attempt <= maxAttempts; attempt++) {
                         try {
-                        System.out.println("Cloudinary delete attempt: " + attempt);
-
-                        return cloudinary.uploader().destroy(
-                                publicId,
-                                ObjectUtils.asMap(
-                                "resource_type", resourceType,
-                                "type", "upload",
-                                "invalidate", true,
-                                "timeout", 120000,
-                                "connect_timeout", 30000
-                                )
-                        );
-
+                                Map<?, ?> result = cloudinary.uploader().destroy(
+                                        publicId,
+                                        ObjectUtils.asMap(
+                                                "resource_type", resourceType,
+                                                "type", "upload",
+                                                "invalidate", true,
+                                                "timeout", 120000,
+                                                "connect_timeout", 30000
+                                        )
+                                );
+                
+                                Object error = result.get("error");
+                
+                                if (error != null) {
+                                        throw new RuntimeException(error.toString());
+                                }
+                
+                                return result;
+                
                         } catch (Exception e) {
-                        String message = e.getMessage() == null
-                                ? "" : e.getMessage().toLowerCase(Locale.ROOT);
-
-                        boolean isTimeout = message.contains("timeout");
-
-                        if (!isTimeout || attempt == maxAttempts) {
-                                throw new RuntimeException("Cloudinary xóa file thất bại", e);
-                        }
-
-                        try {
-                                Thread.sleep(attempt * 2000L);
-                        } catch (InterruptedException ex) {
-                                Thread.currentThread().interrupt();
-                                throw new RuntimeException("Retry Cloudinary bị gián đoạn", ex);
-                        }
+                                boolean retryable = false;
+                                Throwable current = e;
+        
+                                while (current != null) {
+                                        String message = current.getMessage();
+                                        if (message != null && (message.contains("420") || message.contains("Timeout waiting for parallel processing"))) {
+                                                retryable = true;
+                                                break;
+                                        }
+                                        current = current.getCause();
+                                }
+        
+                                if (!retryable || attempt >= maxAttempts) {
+                                        throw new RuntimeException("Cloudinary xóa file thất bại", e);
+                                }
+        
+                                // Chờ 20 giây ở lần 1, 30 giây ở lần 2.
+                                long waitTime = attempt == 1 ? 20000L : 30000L;
+                        
+                                try {
+                                        Thread.sleep(waitTime);
+                                } catch (InterruptedException interruptedException) {
+                                        Thread.currentThread().interrupt();
+                        
+                                        throw new RuntimeException("Đã bị gián đoạn khi chờ xóa video", interruptedException);
+                                }
                         }
                 }
-
-                throw new RuntimeException("Không thể xóa file Cloudinary");
+                throw new RuntimeException("Cloudinary xóa file thất bại");
         }
-
+        
         private String resolveMediaUrl(Media media) {
                 if (media.getFilePath() != null && media.getFilePath().startsWith("http")) {
                         return media.getFilePath();
