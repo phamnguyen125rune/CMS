@@ -13,7 +13,6 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class SecuritySettingsDTO {
 
-    private String storageMode;
     private PasswordSettings password;
     private LockoutSettings lockout;
     private SessionSettings session;
@@ -82,7 +81,6 @@ public class SecuritySettingsDTO {
     @NoArgsConstructor
     @AllArgsConstructor
     public static class EnvStatus {
-        private boolean dbStorageReady;
         private boolean jwtSecretConfigured;
         private boolean refreshCookieSecure;
         private boolean openApiEnabled;

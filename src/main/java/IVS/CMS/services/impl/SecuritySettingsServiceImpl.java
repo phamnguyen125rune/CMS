@@ -9,7 +9,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,9 +36,6 @@ import IVS.CMS.services.error.BadRequestException;
 public class SecuritySettingsServiceImpl implements SecuritySettingsService {
 
     private static final Logger log = LoggerFactory.getLogger(SecuritySettingsServiceImpl.class);
-
-    private static final String STORAGE_DATABASE = "database";
-    private static final String STORAGE_CONFIG_FALLBACK = "config_fallback";
 
     private static final String KEY_PASSWORD = "password";
     private static final String KEY_LOCKOUT = "lockout";
@@ -135,17 +131,11 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
         SecuritySettingsDTO normalized = mergeAndValidate(current, request);
 
         Long currentUserId = SecurityService.getCurrentUserId().orElse(null);
-        try {
-            upsertSetting(KEY_PASSWORD, normalized.getPassword(), "Chính sách độ mạnh mật khẩu", currentUserId);
-            upsertSetting(KEY_LOCKOUT, normalized.getLockout(), "Chính sách chống brute-force và khóa tạm thời tài khoản", currentUserId);
-            upsertSetting(KEY_SESSION, normalized.getSession(), "Cấu hình thời hạn Access/Refresh Token", currentUserId);
-            upsertSetting(KEY_OAUTH, normalized.getOauth(), "Cấu hình đăng nhập Google OAuth2", currentUserId);
-            upsertSetting(KEY_OTP, normalized.getOtp(), "Cấu hình mã OTP gửi qua email", currentUserId);
-        } catch (DataAccessException ex) {
-            log.warn("Could not persist security_settings: {}", ex.getMessage());
-            throw new BadRequestException(
-                    "Chưa khởi tạo bảng security_settings trong cơ sở dữ liệu. Vui lòng chạy migrations/001_security_settings.sql trước.");
-        }
+        upsertSetting(KEY_PASSWORD, normalized.getPassword(), "Chính sách độ mạnh mật khẩu", currentUserId);
+        upsertSetting(KEY_LOCKOUT, normalized.getLockout(), "Chính sách chống brute-force và khóa tạm thời tài khoản", currentUserId);
+        upsertSetting(KEY_SESSION, normalized.getSession(), "Cấu hình thời hạn Access/Refresh Token", currentUserId);
+        upsertSetting(KEY_OAUTH, normalized.getOauth(), "Cấu hình đăng nhập Google OAuth2", currentUserId);
+        upsertSetting(KEY_OTP, normalized.getOtp(), "Cấu hình mã OTP gửi qua email", currentUserId);
 
         cachedSettings = null;
         SecuritySettingsDTO updated = getSettings();
@@ -208,38 +198,22 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
 
     private SecuritySettingsDTO loadSettings() {
         SecuritySettingsDTO defaults = buildDefaults();
-        boolean dbReady = false;
-
-        try {
-            Map<String, String> rows = securitySettingsRepository.findAllSettings();
-            dbReady = true;
-
-            for (Map.Entry<String, String> entry : rows.entrySet()) {
-                applySetting(defaults, entry.getKey(), entry.getValue());
-            }
-        } catch (DataAccessException ex) {
-            log.info("security_settings table is not ready yet; using config defaults ({})", ex.getMessage());
-            dbReady = false;
+        Map<String, String> rows = securitySettingsRepository.findAllSettings();
+        for (Map.Entry<String, String> entry : rows.entrySet()) {
+            applySetting(defaults, entry.getKey(), entry.getValue());
         }
-
-        defaults.setStorageMode(dbReady ? STORAGE_DATABASE : STORAGE_CONFIG_FALLBACK);
         defaults.setAvailableOAuthRoles(loadSelectableOAuthRoles());
-        defaults.setEnvStatus(buildEnvStatus(dbReady));
+        defaults.setEnvStatus(buildEnvStatus());
         return defaults;
     }
 
     private List<String> loadSelectableOAuthRoles() {
-        try {
-            List<String> roleNames = securitySettingsRepository.findActiveRoleNames();
-            return roleNames.stream()
-                    .filter(name -> name != null && !name.isBlank())
-                    .filter(name -> !loginSecurityConfig.isProtectedRoleName(name))
-                    .filter(name -> !"DEFAULT_ROLE".equalsIgnoreCase(name.trim()))
-                    .collect(Collectors.toList());
-        } catch (DataAccessException ex) {
-            log.warn("Could not query roles for OAuth dropdown: {}", ex.getMessage());
-            return List.of(oauthDefaultRole);
-        }
+        List<String> roleNames = securitySettingsRepository.findActiveRoleNames();
+        return roleNames.stream()
+                .filter(name -> name != null && !name.isBlank())
+                .filter(name -> !loginSecurityConfig.isProtectedRoleName(name))
+                .filter(name -> !"DEFAULT_ROLE".equalsIgnoreCase(name.trim()))
+                .collect(Collectors.toList());
     }
 
     private void applySetting(SecuritySettingsDTO target, String key, String json) {
@@ -272,7 +246,6 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
 
     private SecuritySettingsDTO mergeAndValidate(SecuritySettingsDTO current, SecuritySettingsDTO req) {
         return SecuritySettingsDTO.builder()
-                .storageMode(current.getStorageMode())
                 .password(validatePassword(req.getPassword() != null ? req.getPassword() : current.getPassword()))
                 .lockout(validateLockout(req.getLockout() != null ? req.getLockout() : current.getLockout()))
                 .session(validateSession(req.getSession() != null ? req.getSession() : current.getSession()))
@@ -393,7 +366,6 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
         int refreshDays = (int) Math.max(1, Math.min(30, refreshTokenValiditySeconds / 86400));
 
         return SecuritySettingsDTO.builder()
-                .storageMode(STORAGE_CONFIG_FALLBACK)
                 .password(PasswordSettings.builder()
                         .minLength(passwordPolicyConfig.getMinLength())
                         .maxLength(passwordPolicyConfig.getMaxLength())
@@ -427,9 +399,8 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
                 .build();
     }
 
-    private EnvStatus buildEnvStatus(boolean dbReady) {
+    private EnvStatus buildEnvStatus() {
         return EnvStatus.builder()
-                .dbStorageReady(dbReady)
                 .jwtSecretConfigured(!isBlank(jwtSecret))
                 .refreshCookieSecure(refreshCookieSecure)
                 .openApiEnabled(openApiEnabled)
