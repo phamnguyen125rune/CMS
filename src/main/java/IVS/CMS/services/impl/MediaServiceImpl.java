@@ -43,27 +43,12 @@ public class MediaServiceImpl implements MediaService {
                         "jpg", "jpeg", "png", "gif", "webp", "bmp", "avif");
         private static final Set<String> ALLOWED_VIDEO_EXTENSIONS = Set.of(
                         "mp4", "webm", "mov", "m4v", "avi", "mkv");
-        private static final Set<String> ALLOWED_OTHER_EXTENSIONS = Set.of(
-                        "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv",
-                        "mp3", "wav", "zip");
 
         private static final Set<String> ALLOWED_IMAGE_MIME_TYPES = Set.of(
                         "image/jpeg", "image/png", "image/gif", "image/webp", "image/bmp", "image/x-ms-bmp", "image/avif");
         private static final Set<String> ALLOWED_VIDEO_MIME_TYPES = Set.of(
                         "video/mp4", "video/webm", "video/quicktime", "video/x-m4v", "video/mp4v-es",
                         "video/x-msvideo", "video/avi", "video/x-matroska");
-        private static final Set<String> ALLOWED_OTHER_MIME_TYPES = Set.of(
-                        "application/pdf",
-                        "application/msword",
-                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                        "application/vnd.ms-excel",
-                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        "application/vnd.ms-powerpoint",
-                        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                        "text/plain", "text/csv",
-                        "audio/mpeg", "audio/mp3", "audio/wav", "audio/x-wav",
-                        "application/zip", "application/x-zip-compressed",
-                        "application/octet-stream");
         private final MediaRepository mediaRepository;
         private final UploadConfig uploadConfig;
         private final Cloudinary cloudinary;
@@ -103,11 +88,8 @@ public class MediaServiceImpl implements MediaService {
         
                 boolean validVideo = ALLOWED_VIDEO_EXTENSIONS.contains(extension)
                         && ALLOWED_VIDEO_MIME_TYPES.contains(normalizedContentType);
-
-                boolean validOther = ALLOWED_OTHER_EXTENSIONS.contains(extension)
-                        && ALLOWED_OTHER_MIME_TYPES.contains(normalizedContentType);
         
-                if (!validImage && !validVideo && !validOther) {
+                if (!validImage && !validVideo ) {
                         throw new BadRequestException("Định dạng file không được hỗ trợ: ." + extension);
                 }
 
@@ -251,7 +233,8 @@ public class MediaServiceImpl implements MediaService {
         @Override
         public void delete(long id) {
 
-                Media media = mediaRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("File không tồn tại"));
+                Media media = mediaRepository.findById(id)
+                        .orElseThrow(() -> new ResourceNotFoundException("File không tồn tại"));
 
                 if (mediaRepository.existsInPostMedia(id)) {
                         throw new BadRequestException("File đang được sử dụng trong bài viết");
@@ -260,28 +243,32 @@ public class MediaServiceImpl implements MediaService {
                 String publicId = media.getUploadFile();
 
                 try {
-                        if (publicId != null && !publicId.isBlank()
-                                && !publicId.startsWith("http")) {
+                        if (publicId != null && !publicId.isBlank() && !publicId.startsWith("http")) {
 
-                                String resourceType = media.getMimeType() != null
-                                        && media.getMimeType().toLowerCase(Locale.ROOT).startsWith("video/") ? "video" : "image";
+                                String mimeType = media.getMimeType() != null
+                                        ? media.getMimeType().toLowerCase(Locale.ROOT)
+                                        : "";
+
+                                String resourceType = mimeType.startsWith("video/")
+                                        ? "video"
+                                        : "image";
 
                                 System.out.println("========== DELETE CLOUDINARY ==========");
                                 System.out.println("Media ID: " + id);
+                                System.out.println("File name: " + media.getFileName());
+                                System.out.println("Mime type: " + mimeType);
                                 System.out.println("Public ID: " + publicId);
                                 System.out.println("Resource Type: " + resourceType);
 
-                                Map<?, ?> result = cloudinary.uploader().destroy(
-                                        publicId,
-                                        ObjectUtils.asMap("resource_type", resourceType, "type", "upload", "invalidate", true)
-                                );
+                                Map<?, ?> result = destroyCloudinaryWithRetry(publicId, resourceType);
 
                                 System.out.println("Cloudinary result: " + result);
 
                                 Object status = result.get("result");
 
                                 if (!"ok".equals(status) && !"not found".equals(status)) {
-                                        throw new RuntimeException("Cloudinary không xóa được file: " + result);
+                                        throw new RuntimeException(
+                                                "Cloudinary không xóa được file: " + result);
                                 }
                         }
 
@@ -295,6 +282,46 @@ public class MediaServiceImpl implements MediaService {
 
                         throw new RuntimeException("Không thể xóa file: " + e.getMessage(), e);
                 }
+        }
+
+        private Map<?, ?> destroyCloudinaryWithRetry(String publicId, String resourceType) {
+                int maxAttempts = 3;
+
+                for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+                        try {
+                        System.out.println("Cloudinary delete attempt: " + attempt);
+
+                        return cloudinary.uploader().destroy(
+                                publicId,
+                                ObjectUtils.asMap(
+                                "resource_type", resourceType,
+                                "type", "upload",
+                                "invalidate", true,
+                                "timeout", 120000,
+                                "connect_timeout", 30000
+                                )
+                        );
+
+                        } catch (Exception e) {
+                        String message = e.getMessage() == null
+                                ? "" : e.getMessage().toLowerCase(Locale.ROOT);
+
+                        boolean isTimeout = message.contains("timeout");
+
+                        if (!isTimeout || attempt == maxAttempts) {
+                                throw new RuntimeException("Cloudinary xóa file thất bại", e);
+                        }
+
+                        try {
+                                Thread.sleep(attempt * 2000L);
+                        } catch (InterruptedException ex) {
+                                Thread.currentThread().interrupt();
+                                throw new RuntimeException("Retry Cloudinary bị gián đoạn", ex);
+                        }
+                        }
+                }
+
+                throw new RuntimeException("Không thể xóa file Cloudinary");
         }
 
         private String resolveMediaUrl(Media media) {
