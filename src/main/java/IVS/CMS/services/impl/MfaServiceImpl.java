@@ -1,9 +1,12 @@
 package IVS.CMS.services.impl;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -36,6 +39,18 @@ import jakarta.servlet.http.HttpServletResponse;
 public class MfaServiceImpl implements MfaService {
 
     private static final int RECOVERY_CODE_COUNT = 8;
+
+    private static final class ChallengeState {
+        final AtomicInteger failures = new AtomicInteger(0);
+        volatile boolean burned;
+        final Instant expiresAt;
+
+        ChallengeState(Instant expiresAt) {
+            this.expiresAt = expiresAt;
+        }
+    }
+
+    private final ConcurrentHashMap<String, ChallengeState> challengeStates = new ConcurrentHashMap<>();
 
     private final MfaRepository mfaRepository;
     private final SecuritySettingsService securitySettingsService;
@@ -212,7 +227,8 @@ public class MfaServiceImpl implements MfaService {
             String code,
             HttpServletRequest request,
             HttpServletResponse response) {
-        User user = resolveUserFromTicket(mfaTicket, "verify");
+        TicketResolution resolved = resolveUserFromTicketWithState(mfaTicket, "verify");
+        User user = resolved.user();
         UserMfaMethod method = mfaRepository.findTotpMethodByUserId(user.getUserId())
                 .filter(UserMfaMethod::isVerified)
                 .orElseThrow(() -> new BadRequestException("Tài khoản chưa hoàn tất thiết lập 2FA"));
@@ -220,17 +236,34 @@ public class MfaServiceImpl implements MfaService {
         try {
             verifyTotpOrRecovery(user.getUserId(), method, code);
         } catch (BadRequestException ex) {
+            int maxAttempts = Math.max(3, securitySettingsService.getMfaSettings().getMaxChallengeAttempts());
+            int failed = resolved.state().failures.incrementAndGet();
+            if (failed >= maxAttempts) {
+                resolved.state().burned = true;
+                eventPublisher.publishEvent(new AuditLogEvent(
+                        user.getUserId(),
+                        "AUTH",
+                        user.getUserId(),
+                        "MFA_CHALLENGE_LOCKED",
+                        Map.of("email", user.getEmail()),
+                        Map.of("failedAttempts", failed),
+                        429));
+                throw new BadRequestException(
+                        "Bạn đã nhập sai mã 2FA quá " + maxAttempts + " lần. Vui lòng đăng nhập lại.");
+            }
             eventPublisher.publishEvent(new AuditLogEvent(
                     user.getUserId(),
                     "AUTH",
                     user.getUserId(),
                     "MFA_LOGIN_FAILED",
                     Map.of("email", user.getEmail()),
-                    Map.of("reason", "INVALID_MFA_CODE"),
+                    Map.of("reason", "INVALID_MFA_CODE", "failedAttempts", failed, "remaining", maxAttempts - failed),
                     401));
-            throw ex;
+            throw new BadRequestException(
+                    ex.getMessage() + " (còn " + (maxAttempts - failed) + " lần thử)");
         }
 
+        resolved.state().burned = true;
         ResLoginDTO result = authTokenService.issueTokens(user, request, response, null);
         eventPublisher.publishEvent(new AuditLogEvent(
                 user.getUserId(),
@@ -246,7 +279,7 @@ public class MfaServiceImpl implements MfaService {
     @Override
     @Transactional
     public MfaDTOs.SetupResponse beginSetupWithTicket(String mfaTicket) {
-        User user = resolveUserFromTicket(mfaTicket, "setup");
+        User user = resolveUserFromTicketWithState(mfaTicket, "setup").user();
         return beginSetup(user, user.getUserId());
     }
 
@@ -257,9 +290,26 @@ public class MfaServiceImpl implements MfaService {
             String code,
             HttpServletRequest request,
             HttpServletResponse response) {
-        User user = resolveUserFromTicket(mfaTicket, "setup");
-        confirmSetup(user, code, user.getUserId());
+        TicketResolution resolved = resolveUserFromTicketWithState(mfaTicket, "setup");
+        User user = resolved.user();
+        List<String> recoveryCodes;
+        try {
+            recoveryCodes = confirmSetup(user, code, user.getUserId());
+        } catch (BadRequestException ex) {
+            int maxAttempts = Math.max(3, securitySettingsService.getMfaSettings().getMaxChallengeAttempts());
+            int failed = resolved.state().failures.incrementAndGet();
+            if (failed >= maxAttempts) {
+                resolved.state().burned = true;
+                throw new BadRequestException(
+                        "Bạn đã nhập sai mã thiết lập 2FA quá " + maxAttempts + " lần. Vui lòng đăng nhập lại.");
+            }
+            throw ex;
+        }
+        resolved.state().burned = true;
         ResLoginDTO result = authTokenService.issueTokens(user, request, response, null);
+        if (!recoveryCodes.isEmpty()) {
+            result.setMfaRecoveryCodes(recoveryCodes);
+        }
         eventPublisher.publishEvent(new AuditLogEvent(
                 user.getUserId(),
                 "AUTH",
@@ -350,15 +400,28 @@ public class MfaServiceImpl implements MfaService {
         return plainCodes;
     }
 
-    private User resolveUserFromTicket(String mfaTicket, String expectedPurpose) {
+    private record TicketResolution(User user, ChallengeState state) {
+    }
+
+    private TicketResolution resolveUserFromTicketWithState(String mfaTicket, String expectedPurpose) {
         if (mfaTicket == null || mfaTicket.isBlank()) {
             throw new BadRequestException("Thiếu mã phiên xác thực 2FA");
         }
+        cleanupExpiredChallengeStates();
         Jwt jwt;
         try {
             jwt = securityService.checkValidMfaChallengeToken(mfaTicket, expectedPurpose);
         } catch (RuntimeException ex) {
             throw new BadRequestException("Phiên xác thực 2FA đã hết hạn hoặc không hợp lệ. Vui lòng đăng nhập lại.");
+        }
+        String ticketId = jwt.getId();
+        if (ticketId == null || ticketId.isBlank()) {
+            throw new BadRequestException("Phiên xác thực 2FA không hợp lệ. Vui lòng đăng nhập lại.");
+        }
+        Instant expiresAt = jwt.getExpiresAt() != null ? jwt.getExpiresAt() : Instant.now().plusSeconds(300);
+        ChallengeState state = challengeStates.computeIfAbsent(ticketId, ignored -> new ChallengeState(expiresAt));
+        if (state.burned) {
+            throw new BadRequestException("Phiên xác thực 2FA đã được sử dụng hoặc bị hủy. Vui lòng đăng nhập lại.");
         }
         Object userIdObj = jwt.getClaim("user_id");
         if (!(userIdObj instanceof Number number)) {
@@ -369,7 +432,12 @@ public class MfaServiceImpl implements MfaService {
         if (user.getDeletedAt() != null || !Boolean.TRUE.equals(user.getIsActive())) {
             throw new BadRequestException("Tài khoản đã bị khóa");
         }
-        return user;
+        return new TicketResolution(user, state);
+    }
+
+    private void cleanupExpiredChallengeStates() {
+        Instant now = Instant.now();
+        challengeStates.entrySet().removeIf(entry -> entry.getValue().expiresAt.isBefore(now));
     }
 
     private User requireCurrentUser() {

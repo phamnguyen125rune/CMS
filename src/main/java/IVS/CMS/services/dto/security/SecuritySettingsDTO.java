@@ -54,6 +54,14 @@ public class SecuritySettingsDTO {
     public static class SessionSettings {
         private int accessTokenMinutes;
         private int refreshTokenDays;
+        @Builder.Default
+        private boolean multiDeviceEnabled = true;
+        @Builder.Default
+        private boolean refreshRotationEnabled = true;
+        @Builder.Default
+        private boolean reuseDetectionEnabled = true;
+        @Builder.Default
+        private int refreshGraceSeconds = 10;
     }
 
     @Data
@@ -97,8 +105,12 @@ public class SecuritySettingsDTO {
     @AllArgsConstructor
     public static class MfaSettings {
         private boolean enabled;
-        private int gracePeriodDays;
-        private boolean recoveryCodesEnabled;
+        @Builder.Default
+        private int gracePeriodDays = 7;
+        @Builder.Default
+        private boolean recoveryCodesEnabled = true;
+        @Builder.Default
+        private int maxChallengeAttempts = 5;
     }
 
     @Data

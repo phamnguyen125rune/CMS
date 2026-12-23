@@ -165,17 +165,38 @@ public class AuthServiceImpl implements AuthService {
                 });
 
         if (tokenInDb.getRevokedAt() != null) {
-            refreshTokenRepository.revokeFamily(tokenInDb.getTokenFamilyId(), tokenInDb.getUserId());
+            var sessionSettings = securitySettingsService.getSessionSettings();
+            int graceSeconds = Math.max(0, sessionSettings.getRefreshGraceSeconds());
+            boolean withinGrace = tokenInDb.getReplacedById() != null
+                    && graceSeconds > 0
+                    && tokenInDb.getRevokedAt().plusSeconds(graceSeconds).isAfter(LocalDateTime.now());
+
+            if (withinGrace) {
+                User graceUser = userService.handleGetUserByEmailOrEmployeeCode(email);
+                if (graceUser == null || graceUser.getDeletedAt() != null
+                        || !Boolean.TRUE.equals(graceUser.getIsActive())) {
+                    authTokenService.clearRefreshTokenCookie(response);
+                    throw new BadRequestException("Tài khoản không tồn tại hoặc đã bị khóa");
+                }
+                return authTokenService.rotateTokens(graceUser, tokenInDb, request, response);
+            }
+
+            if (sessionSettings.isReuseDetectionEnabled()) {
+                refreshTokenRepository.revokeFamily(tokenInDb.getTokenFamilyId(), tokenInDb.getUserId());
+                authTokenService.clearRefreshTokenCookie(response);
+                eventPublisher.publishEvent(new AuditLogEvent(
+                        tokenInDb.getUserId(),
+                        "AUTH",
+                        tokenInDb.getUserId(),
+                        "TOKEN_REUSE_DETECTED",
+                        Map.of("tokenFamilyId", tokenInDb.getTokenFamilyId() != null ? tokenInDb.getTokenFamilyId() : ""),
+                        Map.of("revokedFamily", true),
+                        401));
+                throw new BadRequestException("Phát hiện sử dụng lại Refresh Token. Toàn bộ phiên trên thiết bị này đã bị thu hồi.");
+            }
+
             authTokenService.clearRefreshTokenCookie(response);
-            eventPublisher.publishEvent(new AuditLogEvent(
-                    tokenInDb.getUserId(),
-                    "AUTH",
-                    tokenInDb.getUserId(),
-                    "TOKEN_REUSE_DETECTED",
-                    Map.of("tokenFamilyId", tokenInDb.getTokenFamilyId() != null ? tokenInDb.getTokenFamilyId() : ""),
-                    Map.of("revokedFamily", true),
-                    401));
-            throw new BadRequestException("Phát hiện sử dụng lại Refresh Token. Toàn bộ phiên trên thiết bị này đã bị thu hồi.");
+            throw new BadRequestException("Refresh token đã được làm mới hoặc đã thu hồi");
         }
 
         if (tokenInDb.getExpiredAt() != null && tokenInDb.getExpiredAt().isBefore(LocalDateTime.now())) {

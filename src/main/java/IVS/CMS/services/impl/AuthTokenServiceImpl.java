@@ -66,7 +66,11 @@ public class AuthTokenServiceImpl implements AuthTokenService {
             HttpServletRequest request,
             HttpServletResponse response,
             String existingFamilyId) {
-        enforceMaxSessions(user);
+        if (!securitySettingsService.getSessionSettings().isMultiDeviceEnabled()) {
+            refreshTokenRepository.deleteByUserId(user.getUserId());
+        } else {
+            enforceMaxSessions(user);
+        }
         return saveAndBuildLoginResponse(user, request, response, existingFamilyId, null);
     }
 
@@ -77,6 +81,23 @@ public class AuthTokenServiceImpl implements AuthTokenService {
             RefreshToken previousToken,
             HttpServletRequest request,
             HttpServletResponse response) {
+        boolean rotate = securitySettingsService.getSessionSettings().isRefreshRotationEnabled();
+        if (!rotate) {
+            ResLoginDTO.UserLogin userLogin = new ResLoginDTO.UserLogin(
+                    user.getUserId(),
+                    user.getEmail(),
+                    user.getEmployeeCode(),
+                    user.getFullName(),
+                    user.getAvatarUrl());
+            String accessToken = securityService.createAccessToken(userLogin);
+            long accessSeconds = securitySettingsService.getSessionSettings().getAccessTokenMinutes() * 60L;
+            long effectiveAccessExpiration = accessSeconds > 0 ? accessSeconds : accessTokenExpiration;
+            ResLoginDTO result = new ResLoginDTO();
+            result.setUser(userLogin);
+            result.setAccessToken(accessToken);
+            result.setExpiresIn(effectiveAccessExpiration);
+            return result;
+        }
         String familyId = previousToken.getTokenFamilyId() != null && !previousToken.getTokenFamilyId().isBlank()
                 ? previousToken.getTokenFamilyId()
                 : UUID.randomUUID().toString();

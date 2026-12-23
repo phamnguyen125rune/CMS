@@ -419,9 +419,16 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
         if (s.getRefreshTokenDays() < 1 || s.getRefreshTokenDays() > 30) {
             throw new BadRequestException("Thời hạn Refresh Token phải trong khoảng 1 - 30 ngày");
         }
+        if (s.getRefreshGraceSeconds() < 0 || s.getRefreshGraceSeconds() > 60) {
+            throw new BadRequestException("Khoảng đệm đồng bộ đa tab phải trong khoảng 0 - 60 giây");
+        }
         return SessionSettings.builder()
                 .accessTokenMinutes(s.getAccessTokenMinutes())
                 .refreshTokenDays(s.getRefreshTokenDays())
+                .multiDeviceEnabled(s.isMultiDeviceEnabled())
+                .refreshRotationEnabled(s.isRefreshRotationEnabled())
+                .reuseDetectionEnabled(s.isReuseDetectionEnabled())
+                .refreshGraceSeconds(s.getRefreshGraceSeconds())
                 .build();
     }
 
@@ -504,6 +511,9 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
         if (m.getGracePeriodDays() < 0 || m.getGracePeriodDays() > 30) {
             throw new BadRequestException("Thời gian ân hạn 2FA phải trong khoảng 0 - 30 ngày");
         }
+        if (m.getMaxChallengeAttempts() < 3 || m.getMaxChallengeAttempts() > 10) {
+            throw new BadRequestException("Số lần nhập sai mã 2FA tối đa phải trong khoảng 3 - 10");
+        }
         if (m.isEnabled() && !secretEncryptionService.isConfigured()) {
             throw new BadRequestException(
                     "Chưa cấu hình TOTP_ENCRYPTION_KEY trong .env nên chưa thể bật xác thực 2 lớp (2FA).");
@@ -512,6 +522,7 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
                 .enabled(m.isEnabled())
                 .gracePeriodDays(m.getGracePeriodDays())
                 .recoveryCodesEnabled(m.isRecoveryCodesEnabled())
+                .maxChallengeAttempts(m.getMaxChallengeAttempts())
                 .build();
     }
 
@@ -537,6 +548,10 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
                 .session(SessionSettings.builder()
                         .accessTokenMinutes(accessMinutes)
                         .refreshTokenDays(refreshDays)
+                        .multiDeviceEnabled(true)
+                        .refreshRotationEnabled(true)
+                        .reuseDetectionEnabled(true)
+                        .refreshGraceSeconds(10)
                         .build())
                 .oauth(OAuthSettings.builder()
                         .googleEnabled(true)
@@ -562,6 +577,7 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
                         .enabled(false)
                         .gracePeriodDays(7)
                         .recoveryCodesEnabled(true)
+                        .maxChallengeAttempts(5)
                         .build())
                 .build();
     }

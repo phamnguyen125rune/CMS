@@ -25,6 +25,7 @@ public class ResLoginDTO {
     private String mfaTicket;
     private Boolean mfaSetupRecommended;
     private LocalDateTime mfaGraceDeadline;
+    private java.util.List<String> mfaRecoveryCodes;
 
     private UserLogin user;
 
