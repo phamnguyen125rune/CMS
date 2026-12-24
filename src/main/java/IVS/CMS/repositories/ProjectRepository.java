@@ -24,13 +24,9 @@ public interface ProjectRepository {
 
     List<ResProjectListDTO> findRelatedActive(long excludeProjectId, String category, int limit);
 
-    List<String> findCategories(boolean activeOnly);
-
     boolean existsBySlug(String slug);
 
     boolean existsBySlugForUpdate(long id, String slug);
-
-    int updateFlags(long id, Boolean isActive, Boolean isFeatured, Integer displayOrder, Long updatedBy);
 
     int delete(long id);
 }

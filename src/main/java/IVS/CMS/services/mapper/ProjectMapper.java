@@ -4,7 +4,6 @@ import IVS.CMS.domain.Project;
 import IVS.CMS.services.dto.request.ReqProjectCreateDTO;
 import IVS.CMS.services.dto.request.ReqProjectUpdateDTO;
 import IVS.CMS.services.dto.response.ResProjectDTO;
-import IVS.CMS.services.dto.response.ResProjectListDTO;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -66,30 +65,6 @@ public class ProjectMapper {
         dto.setHeroImageUrl(project.getHeroImageUrl());
         dto.setSummary(project.getSummary());
         dto.setContentJson(project.getContentJson());
-        dto.setIsFeatured(project.getIsFeatured());
-        dto.setDisplayOrder(project.getDisplayOrder());
-        dto.setIsActive(project.getIsActive());
-        dto.setCreatedAt(project.getCreatedAt());
-        dto.setCreatedBy(project.getCreatedBy());
-        dto.setUpdatedAt(project.getUpdatedAt());
-        dto.setUpdatedBy(project.getUpdatedBy());
-        return dto;
-    }
-
-    public ResProjectListDTO projectToResProjectListDTO(Project project) {
-        if (project == null) {
-            return null;
-        }
-        ResProjectListDTO dto = new ResProjectListDTO();
-        dto.setProjectId(project.getProjectId());
-        dto.setTitle(project.getTitle());
-        dto.setSlug(project.getSlug());
-        dto.setClientName(project.getClientName());
-        dto.setCategoryId(project.getCategoryId());
-        dto.setCategory(project.getCategory());
-        dto.setYear(project.getYear());
-        dto.setHeroImageUrl(project.getHeroImageUrl());
-        dto.setSummary(project.getSummary());
         dto.setIsFeatured(project.getIsFeatured());
         dto.setDisplayOrder(project.getDisplayOrder());
         dto.setIsActive(project.getIsActive());

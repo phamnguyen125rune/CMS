@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.text.Normalizer;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -53,6 +54,8 @@ public class ProjectCategoryServiceImpl implements ProjectCategoryService {
         category.setCreatedBy(currentUserId);
 
         ProjectCategory saved = categoryRepository.save(category);
+        int finalOrder = reorderContiguous(saved.getCategoryId(), req.getDisplayOrder());
+        saved.setDisplayOrder(finalOrder);
         ResProjectCategoryDTO dto = toDTO(saved, 0L);
 
         Map<String, Object> responseLog = new LinkedHashMap<>();
@@ -99,6 +102,11 @@ public class ProjectCategoryServiceImpl implements ProjectCategoryService {
         current.setUpdatedBy(currentUserId);
 
         ProjectCategory updated = categoryRepository.save(current);
+        int finalOrder = reorderContiguous(
+                id,
+                req.getDisplayOrder() != null ? req.getDisplayOrder() : current.getDisplayOrder()
+        );
+        updated.setDisplayOrder(finalOrder);
 
         // Đồng bộ tên lĩnh vực mới sang toàn bộ dự án đang tham chiếu category_id này
         if (!name.equals(oldName)) {
@@ -160,6 +168,7 @@ public class ProjectCategoryServiceImpl implements ProjectCategoryService {
         }
 
         categoryRepository.delete(id);
+        compactOrdersAfterDelete();
 
         Long currentUserId = SecurityService.getCurrentUserId().orElse(null);
         Map<String, Object> reqLog = new LinkedHashMap<>();
@@ -179,6 +188,30 @@ public class ProjectCategoryServiceImpl implements ProjectCategoryService {
                 responseLog,
                 200
         ));
+    }
+
+    // Sắp xếp lại toàn bộ thứ tự thành dãy liền mạch 1..N (không trùng, không có khoảng trống)
+    private int reorderContiguous(long targetId, Integer requestedOrder) {
+        List<Long> ids = new ArrayList<>(categoryRepository.findAllIdsOrdered());
+        ids.remove(targetId);
+
+        int maxIndex = ids.size();
+        int targetIndex = (requestedOrder == null || requestedOrder <= 0)
+                ? maxIndex
+                : Math.min(requestedOrder - 1, maxIndex);
+        ids.add(targetIndex, targetId);
+
+        for (int i = 0; i < ids.size(); i++) {
+            categoryRepository.updateDisplayOrder(ids.get(i), i + 1);
+        }
+        return targetIndex + 1;
+    }
+
+    private void compactOrdersAfterDelete() {
+        List<Long> ids = categoryRepository.findAllIdsOrdered();
+        for (int i = 0; i < ids.size(); i++) {
+            categoryRepository.updateDisplayOrder(ids.get(i), i + 1);
+        }
     }
 
     private ResProjectCategoryDTO toDTO(ProjectCategory c, long projectCount) {

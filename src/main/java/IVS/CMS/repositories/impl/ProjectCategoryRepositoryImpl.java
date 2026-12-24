@@ -64,12 +64,6 @@ public class ProjectCategoryRepositoryImpl implements ProjectCategoryRepository 
     }
 
     @Override
-    public Optional<ProjectCategory> findBySlug(String slug) {
-        String sql = "SELECT * FROM project_categories WHERE slug = :slug";
-        return jdbcTemplate.query(sql, new MapSqlParameterSource("slug", slug), mapperDb).stream().findFirst();
-    }
-
-    @Override
     public Optional<ProjectCategory> findByNameIgnoreCase(String name) {
         String sql = "SELECT * FROM project_categories WHERE LOWER(TRIM(category_name)) = LOWER(TRIM(:name)) LIMIT 1";
         return jdbcTemplate.query(sql, new MapSqlParameterSource("name", name), mapperDb).stream().findFirst();
@@ -139,6 +133,22 @@ public class ProjectCategoryRepositoryImpl implements ProjectCategoryRepository 
                 .addValue("categoryName", categoryName);
         return jdbcTemplate.update(
                 "UPDATE projects SET category = :categoryName WHERE category_id = :categoryId",
+                params);
+    }
+
+    @Override
+    public List<Long> findAllIdsOrdered() {
+        String sql = "SELECT category_id FROM project_categories ORDER BY display_order ASC, category_id ASC";
+        return jdbcTemplate.queryForList(sql, new MapSqlParameterSource(), Long.class);
+    }
+
+    @Override
+    public void updateDisplayOrder(long categoryId, int displayOrder) {
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("categoryId", categoryId)
+                .addValue("displayOrder", displayOrder);
+        jdbcTemplate.update(
+                "UPDATE project_categories SET display_order = :displayOrder WHERE category_id = :categoryId",
                 params);
     }
 

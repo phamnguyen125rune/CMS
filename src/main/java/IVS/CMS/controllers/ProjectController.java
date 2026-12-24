@@ -3,7 +3,6 @@ package IVS.CMS.controllers;
 import IVS.CMS.services.ProjectService;
 import IVS.CMS.services.dto.request.ReqProjectCreateDTO;
 import IVS.CMS.services.dto.request.ReqProjectFilterDTO;
-import IVS.CMS.services.dto.request.ReqProjectStatusDTO;
 import IVS.CMS.services.dto.request.ReqProjectUpdateDTO;
 import IVS.CMS.services.dto.response.ResProjectDTO;
 import IVS.CMS.services.dto.response.ResProjectListDTO;
@@ -16,7 +15,6 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
-import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -70,16 +68,6 @@ public class ProjectController {
     @PreAuthorize("@permissionService.hasPermission('project', 'VIEW')")
     public ResponseEntity<List<String>> getAllCategories() {
         return ResponseEntity.ok(projectService.getAllCategories());
-    }
-
-    // Bật/tắt nhanh trạng thái hiển thị (isActive), nổi bật (isFeatured) hoặc thứ tự (displayOrder)
-    @PatchMapping("/{id}/status")
-    @PreAuthorize("@permissionService.hasPermission('project', 'UPDATE')")
-    public ResponseEntity<Void> updateFlags(
-            @PathVariable("id") long id,
-            @RequestBody ReqProjectStatusDTO req) {
-        projectService.updateFlags(id, req);
-        return ResponseEntity.ok().build();
     }
 
     // Xóa dự án theo ID

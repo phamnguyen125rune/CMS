@@ -11,7 +11,6 @@ import IVS.CMS.security.SecurityService;
 import IVS.CMS.services.ProjectService;
 import IVS.CMS.services.dto.request.ReqProjectCreateDTO;
 import IVS.CMS.services.dto.request.ReqProjectFilterDTO;
-import IVS.CMS.services.dto.request.ReqProjectStatusDTO;
 import IVS.CMS.services.dto.request.ReqProjectUpdateDTO;
 import IVS.CMS.services.dto.response.ResProjectDTO;
 import IVS.CMS.services.dto.response.ResProjectListDTO;
@@ -202,39 +201,6 @@ public class ProjectServiceImpl implements ProjectService {
                 .orElseThrow(() -> new ResourceNotFoundException("Dự án không tồn tại hoặc đã bị ẩn."));
         int safeLimit = Math.max(1, Math.min(12, limit));
         return projectRepository.findRelatedActive(project.getProjectId(), project.getCategory(), safeLimit);
-    }
-
-    @Override
-    @Transactional
-    public void updateFlags(long id, ReqProjectStatusDTO req) {
-        if (req == null || (req.getIsActive() == null && req.getIsFeatured() == null && req.getDisplayOrder() == null)) {
-            throw new BadRequestException("Cần cung cấp ít nhất một thuộc tính cần cập nhật.");
-        }
-
-        Long currentUserId = SecurityService.getCurrentUserId().orElse(null);
-        int affected = projectRepository.updateFlags(
-                id,
-                req.getIsActive(),
-                req.getIsFeatured(),
-                req.getDisplayOrder(),
-                currentUserId
-        );
-        if (affected == 0) {
-            throw new ResourceNotFoundException("Không tìm thấy dự án với ID: " + id);
-        }
-
-        Map<String, Object> responseLog = new LinkedHashMap<>();
-        responseLog.put("projectId", id);
-        responseLog.put("message", "Cập nhật trạng thái dự án thành công");
-        eventPublisher.publishEvent(new AuditLogEvent(
-                currentUserId,
-                "PROJECT",
-                id,
-                "UPDATE_STATUS",
-                req,
-                responseLog,
-                200
-        ));
     }
 
     @Override

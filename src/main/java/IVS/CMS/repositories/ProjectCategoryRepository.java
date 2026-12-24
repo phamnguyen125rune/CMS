@@ -11,8 +11,6 @@ public interface ProjectCategoryRepository {
 
     Optional<ProjectCategory> findById(long id);
 
-    Optional<ProjectCategory> findBySlug(String slug);
-
     Optional<ProjectCategory> findByNameIgnoreCase(String name);
 
     List<ResProjectCategoryDTO> findAllWithCount(boolean activeOnly);
@@ -24,6 +22,10 @@ public interface ProjectCategoryRepository {
     long countProjectsUsing(long categoryId);
 
     int syncProjectCategoryName(long categoryId, String categoryName);
+
+    List<Long> findAllIdsOrdered();
+
+    void updateDisplayOrder(long categoryId, int displayOrder);
 
     int delete(long id);
 }

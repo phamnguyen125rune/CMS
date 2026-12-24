@@ -12,7 +12,6 @@ import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Repository;
 
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -138,24 +137,6 @@ public class ProjectRepositoryImpl implements ProjectRepository {
     }
 
     @Override
-    public List<String> findCategories(boolean activeOnly) {
-        String sql = activeOnly
-                ? """
-                    SELECT DISTINCT category
-                    FROM projects
-                    WHERE is_active = TRUE AND category IS NOT NULL AND TRIM(category) <> ''
-                    ORDER BY category ASC
-                    """
-                : """
-                    SELECT DISTINCT category
-                    FROM projects
-                    WHERE category IS NOT NULL AND TRIM(category) <> ''
-                    ORDER BY category ASC
-                    """;
-        return jdbcTemplate.queryForList(sql, new MapSqlParameterSource(), String.class);
-    }
-
-    @Override
     public boolean existsBySlug(String slug) {
         Integer count = jdbcTemplate.queryForObject(
                 "SELECT COUNT(1) FROM projects WHERE slug = :slug",
@@ -174,31 +155,6 @@ public class ProjectRepositoryImpl implements ProjectRepository {
                 params,
                 Integer.class);
         return count != null && count > 0;
-    }
-
-    @Override
-    public int updateFlags(long id, Boolean isActive, Boolean isFeatured, Integer displayOrder, Long updatedBy) {
-        StringBuilder sql = new StringBuilder("UPDATE projects SET updated_at = :updatedAt, updated_by = :updatedBy");
-        MapSqlParameterSource params = new MapSqlParameterSource()
-                .addValue("id", id)
-                .addValue("updatedAt", LocalDateTime.now())
-                .addValue("updatedBy", updatedBy);
-
-        if (isActive != null) {
-            sql.append(", is_active = :isActive");
-            params.addValue("isActive", isActive);
-        }
-        if (isFeatured != null) {
-            sql.append(", is_featured = :isFeatured");
-            params.addValue("isFeatured", isFeatured);
-        }
-        if (displayOrder != null) {
-            sql.append(", display_order = :displayOrder");
-            params.addValue("displayOrder", displayOrder);
-        }
-        sql.append(" WHERE project_id = :id");
-
-        return jdbcTemplate.update(sql.toString(), params);
     }
 
     @Override
