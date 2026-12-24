@@ -22,6 +22,10 @@ public interface MfaService {
 
     LoginMfaEvaluation evaluateLoginMfa(User user);
 
+    void sendChallengeOtp(User user);
+
+    void resendChallengeOtp(String mfaTicket);
+
     MfaDTOs.StatusResponse getCurrentUserStatus();
 
     MfaDTOs.SetupResponse beginSetupForCurrentUser();

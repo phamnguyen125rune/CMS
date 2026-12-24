@@ -15,4 +15,10 @@ public interface AuthOtpService {
     ResOtpVerifyDTO verifyForgotPasswordOtp(String email, String otp);
 
     void resetPassword(ReqResetPasswordWithOtpDTO req);
+
+    boolean isMailConfigured();
+
+    void sendMfaEmailOtp(String email);
+
+    void verifyMfaEmailOtp(String email, String otp);
 }

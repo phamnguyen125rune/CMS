@@ -37,6 +37,7 @@ public class AuthOtpServiceImpl implements AuthOtpService {
     private static final Logger log = LoggerFactory.getLogger(AuthOtpServiceImpl.class);
     private static final String PURPOSE_REGISTER = "REGISTER";
     private static final String PURPOSE_RESET_PASSWORD = "RESET_PASSWORD";
+    private static final String PURPOSE_MFA_LOGIN = "MFA_LOGIN";
 
     private final ConcurrentMap<String, PendingOtp> otpStore = new ConcurrentHashMap<>();
     private final SecureRandom secureRandom = new SecureRandom();
@@ -152,6 +153,37 @@ public class AuthOtpServiceImpl implements AuthOtpService {
 
         this.userService.resetPasswordByEmail(normalizedEmail, req.getNewPassword());
         this.otpStore.remove(storeKey(normalizedEmail, PURPOSE_RESET_PASSWORD));
+    }
+
+    @Override
+    public boolean isMailConfigured() {
+        return !isBlank(mailUsername) && !isBlank(normalizeAppPassword(mailPassword));
+    }
+
+    @Override
+    public void sendMfaEmailOtp(String email) {
+        String normalizedEmail = normalizeEmail(email);
+        PendingOtp pendingOtp = createPendingOtp(normalizedEmail, PURPOSE_MFA_LOGIN);
+        if (!pendingOtp.isSent()) {
+            sendOtpEmail(
+                    normalizedEmail,
+                    pendingOtp.getCode(),
+                    "Mã xác thực đăng nhập 2 lớp (CMS)",
+                    "Mã xác thực 2 lớp của bạn là: " + pendingOtp.getCode()
+                            + "\n\nNếu bạn không thực hiện đăng nhập, vui lòng đổi mật khẩu ngay.");
+            pendingOtp.setSent(true);
+            this.otpStore.put(storeKey(normalizedEmail, PURPOSE_MFA_LOGIN), pendingOtp);
+        }
+    }
+
+    @Override
+    public void verifyMfaEmailOtp(String email, String otp) {
+        if (isBlank(otp)) {
+            throw new BadRequestException("Vui lòng nhập mã xác thực 6 chữ số");
+        }
+        String normalizedEmail = normalizeEmail(email);
+        requireValidOtp(normalizedEmail, PURPOSE_MFA_LOGIN, otp.trim());
+        this.otpStore.remove(storeKey(normalizedEmail, PURPOSE_MFA_LOGIN));
     }
 
     private PendingOtp createPendingOtp(String email, String purpose) {
