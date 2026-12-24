@@ -89,6 +89,7 @@ public class SecurityConfiguration {
                                                                                 "/api/v1/collaborator-settings",
                                                                                 "/api/v1/appearance/client",
                                                                                 "/api/v1/form-categories/**",
+                                                                                "/api/v1/legal-pages/**",
                                                                                 "/api/v1/gmail/oauth/callback",
                                                                                 "/api/v1/security/public-policy")
                                                                 .permitAll()
