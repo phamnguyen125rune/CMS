@@ -35,6 +35,7 @@ public class ReqAuditLogFilterDTO {
     private List<String> actions;
 
     private Long userId;
+    private String deviceId;
 
     // TODO: Sẽ được chỉnh thành chỉ tìm hành vi log của Admin trong tương lai khi định chuẩn lại seed data.
     private Boolean anonymousOnly = false;

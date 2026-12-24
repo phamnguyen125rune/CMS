@@ -31,6 +31,9 @@ public class SecurityConfiguration {
                         "/api/v1/auth/login",
                         "/api/v1/auth/refresh",
                         "/api/v1/auth/oauth/exchange",
+                        "/api/v1/auth/mfa/verify",
+                        "/api/v1/auth/mfa/setup-ticket/begin",
+                        "/api/v1/auth/mfa/setup-ticket/confirm",
                         "/oauth2/**",
                         "/login/oauth2/**",
                         "/api/v1/auth/forgot-password/request-otp",
@@ -86,7 +89,8 @@ public class SecurityConfiguration {
                                                                                 "/api/v1/collaborator-settings",
                                                                                 "/api/v1/appearance/client",
                                                                                 "/api/v1/form-categories/**",
-                                                                                "/api/v1/gmail/oauth/callback")
+                                                                                "/api/v1/gmail/oauth/callback",
+                                                                                "/api/v1/security/public-policy")
                                                                 .permitAll()
                                                                 .anyRequest().authenticated();
                                 })
