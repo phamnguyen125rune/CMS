@@ -2,9 +2,12 @@ package IVS.CMS.services.impl;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
+import IVS.CMS.audit.events.AuditLogEvent;
 import IVS.CMS.domain.Role;
 import IVS.CMS.domain.User;
 import IVS.CMS.repositories.RoleRepository;
@@ -23,20 +26,31 @@ import lombok.RequiredArgsConstructor;
 public class RoleServiceImpl implements RoleService {
     
     final RoleRepository roleRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Override
     public Role createRole(ReqRoleDTO req) {
         if (roleRepository.findByRoleName(req.getRoleName()) != null) {
             throw new ConflictException("Role name already exists");
         }
+        Long currentUserId = SecurityService.getCurrentUserId().orElse(null);
         Role role = new Role();
         role.setRoleName(req.getRoleName());
         role.setRoleDescription(req.getRoleDescription());
         role.setIsActive(true);
         role.setIsSystem(req.isSystem());
         role.setCreatedAt(LocalDateTime.now());
-        role.setCreatedBy(SecurityService.getCurrentUserId().orElse(null)); // TODO: Replace with actual user ID from security context
-        return roleRepository.save(role);
+        role.setCreatedBy(currentUserId);
+        Role saved = roleRepository.save(role);
+        eventPublisher.publishEvent(new AuditLogEvent(
+                currentUserId,
+                "ROLE",
+                saved.getRoleId(),
+                "CREATE",
+                req,
+                roleSnapshot(saved),
+                201));
+        return saved;
     }
 
     @Override
@@ -84,6 +98,14 @@ public class RoleServiceImpl implements RoleService {
             );
         }
         int updatedCount = roleRepository.updateUsersRole(userIds, roleId);
+        eventPublisher.publishEvent(new AuditLogEvent(
+                currentUserId,
+                "ROLE",
+                roleId,
+                "ASSIGN_USERS",
+                Map.of("roleId", roleId, "userIds", userIds),
+                Map.of("roleName", role.getRoleName(), "updatedCount", updatedCount),
+                200));
         return "Cập nhật thành công role của " + updatedCount + " user";
     }
 
@@ -98,6 +120,14 @@ public class RoleServiceImpl implements RoleService {
             throw new ConflictException("Cannot change your own role");
         }
         int updatedCount = roleRepository.setUsersToDefaultRole(userIds);
+        eventPublisher.publishEvent(new AuditLogEvent(
+                currentUserId,
+                "ROLE",
+                0L,
+                "RESET_USERS_ROLE",
+                Map.of("userIds", userIds),
+                Map.of("updatedCount", updatedCount),
+                200));
         return "Cập nhật thành công role của " + updatedCount + " user";
     }
 
@@ -107,12 +137,23 @@ public class RoleServiceImpl implements RoleService {
         if (role == null) {
             throw new ResourceNotFoundException("Role not found");
         }
+        Map<String, Object> before = roleSnapshot(role);
+        Long currentUserId = SecurityService.getCurrentUserId().orElse(null);
         role.setRoleName(req.getRoleName());
         role.setRoleDescription(req.getRoleDescription());
         role.setIsActive(role.getIsActive()); // Keep the current active status
         role.setUpdatedAt(LocalDateTime.now());
-        role.setUpdatedBy(SecurityService.getCurrentUserId().orElse(null)); // TODO: Replace with actual user ID from security context
-        return roleRepository.updateById(role);
+        role.setUpdatedBy(currentUserId);
+        Role updated = roleRepository.updateById(role);
+        eventPublisher.publishEvent(new AuditLogEvent(
+                currentUserId,
+                "ROLE",
+                id,
+                "UPDATE",
+                before,
+                roleSnapshot(updated),
+                200));
+        return updated;
     }
 
     @Override
@@ -121,12 +162,23 @@ public class RoleServiceImpl implements RoleService {
         if (role == null) {
             throw new ResourceNotFoundException("Role not found");
         }
+        Map<String, Object> before = roleSnapshot(role);
+        Long currentUserId = SecurityService.getCurrentUserId().orElse(null);
         role.setRoleName(req.getRoleName());
         role.setRoleDescription(req.getRoleDescription());
         role.setIsActive(role.getIsActive()); // Keep the current active status
         role.setUpdatedAt(LocalDateTime.now());
-        role.setUpdatedBy(SecurityService.getCurrentUserId().orElse(null)); // TODO: Replace with actual user ID from security context
-        return roleRepository.updateByRoleName(role);
+        role.setUpdatedBy(currentUserId);
+        Role updated = roleRepository.updateByRoleName(role);
+        eventPublisher.publishEvent(new AuditLogEvent(
+                currentUserId,
+                "ROLE",
+                updated.getRoleId(),
+                "UPDATE",
+                before,
+                roleSnapshot(updated),
+                200));
+        return updated;
     }
 
     @Override
@@ -138,10 +190,21 @@ public class RoleServiceImpl implements RoleService {
         if (roleRepository.checkIsSystemRole(id)) {
             throw new ConflictException("Can't update status of system role");
         }
+        Map<String, Object> before = roleSnapshot(role);
+        Long currentUserId = SecurityService.getCurrentUserId().orElse(null);
         role.setUpdatedAt(LocalDateTime.now());
-        role.setUpdatedBy(SecurityService.getCurrentUserId().orElse(null));
+        role.setUpdatedBy(currentUserId);
 
-        return roleRepository.changeRoleStatus(role);
+        Role updated = roleRepository.changeRoleStatus(role);
+        eventPublisher.publishEvent(new AuditLogEvent(
+                currentUserId,
+                "ROLE",
+                id,
+                "TOGGLE_STATUS",
+                before,
+                roleSnapshot(updated),
+                200));
+        return updated;
     }
 
     @Override
@@ -154,7 +217,25 @@ public class RoleServiceImpl implements RoleService {
         if (roleRepository.checkIsSystemRole(id)) {
             throw new ConflictException("Can't delete system role");
         }
+        Map<String, Object> before = roleSnapshot(role);
+        Long currentUserId = SecurityService.getCurrentUserId().orElse(null);
         roleRepository.delete(role);
+        eventPublisher.publishEvent(new AuditLogEvent(
+                currentUserId,
+                "ROLE",
+                id,
+                "DELETE",
+                before,
+                Map.of("deleted", true),
+                200));
+    }
+
+    private Map<String, Object> roleSnapshot(Role role) {
+        return Map.of(
+                "roleId", role.getRoleId(),
+                "roleName", role.getRoleName() != null ? role.getRoleName() : "",
+                "roleDescription", role.getRoleDescription() != null ? role.getRoleDescription() : "",
+                "isActive", Boolean.TRUE.equals(role.getIsActive()));
     }
 
 }

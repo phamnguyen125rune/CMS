@@ -29,6 +29,9 @@ public class AuditLogEventListener {
         try {
             AuditLog logEntity = new AuditLog();
             logEntity.setUserId(event.getUserId());
+            logEntity.setDeviceId(event.getDeviceId());
+            logEntity.setIpAddress(event.getIpAddress());
+            logEntity.setUserAgent(event.getUserAgent());
             logEntity.setEntityType(event.getEntityType() != null ? event.getEntityType() : "UNKNOWN");
             logEntity.setEntityId(event.getEntityId() != null ? event.getEntityId().intValue() : 0);
             logEntity.setAction(event.getAction() != null ? event.getAction() : "UNKNOWN");

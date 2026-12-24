@@ -1,10 +1,12 @@
 package IVS.CMS.controllers;
 
 import IVS.CMS.domain.FormDetail;
+import IVS.CMS.services.CaptchaService;
 import IVS.CMS.services.FormDetailService;
 import IVS.CMS.services.dto.request.ReqCreateFormDetailDTO;
 import IVS.CMS.services.dto.response.PaginationResponseDTO;
 import IVS.CMS.services.dto.response.RestResponse;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 
 import org.springframework.http.HttpStatus;
@@ -19,14 +21,23 @@ import org.springframework.web.bind.annotation.*;
 public class FormDetailController {
 
     private final FormDetailService formDetailService;
+    private final CaptchaService captchaService;
 
-    public FormDetailController(FormDetailService formDetailService) {
+    public FormDetailController(FormDetailService formDetailService, CaptchaService captchaService) {
         this.formDetailService = formDetailService;
+        this.captchaService = captchaService;
     }
 
     // Client endpoint: Gửi form liên hệ
     @PostMapping
-    public ResponseEntity<RestResponse<FormDetail>> createFormDetail(@Valid @RequestBody ReqCreateFormDetailDTO dto) {
+    public ResponseEntity<RestResponse<FormDetail>> createFormDetail(
+            @Valid @RequestBody ReqCreateFormDetailDTO dto,
+            HttpServletRequest request) {
+        String forwarded = request.getHeader("X-Forwarded-For");
+        String clientIp = (forwarded != null && !forwarded.isBlank())
+                ? forwarded.split(",")[0].trim()
+                : request.getRemoteAddr();
+        captchaService.verifyContactFormCaptcha(dto.getCaptchaToken(), clientIp);
         FormDetail formDetail = formDetailService.createFormDetail(dto);
         RestResponse<FormDetail> response = new RestResponse<>();
         response.setStatusCode(HttpStatus.CREATED.value());
