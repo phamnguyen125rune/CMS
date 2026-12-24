@@ -242,14 +242,11 @@ public class ProjectServiceImpl implements ProjectService {
         if (cleanName.isEmpty()) {
             throw new BadRequestException("Vui lòng chọn lĩnh vực cho dự án.");
         }
-        Optional<ProjectCategory> matched = categoryRepository.findByNameIgnoreCase(cleanName);
-        if (matched.isPresent()) {
-            project.setCategoryId(matched.get().getCategoryId());
-            project.setCategory(matched.get().getCategoryName());
-        } else {
-            project.setCategoryId(null);
-            project.setCategory(cleanName);
-        }
+        ProjectCategory matched = categoryRepository.findByNameIgnoreCase(cleanName)
+                .orElseThrow(() -> new BadRequestException(
+                        "Lĩnh vực '" + cleanName + "' không tồn tại trong hệ thống."));
+        project.setCategoryId(matched.getCategoryId());
+        project.setCategory(matched.getCategoryName());
     }
 
     private Optional<Project> resolvePublicProject(String identifier) {

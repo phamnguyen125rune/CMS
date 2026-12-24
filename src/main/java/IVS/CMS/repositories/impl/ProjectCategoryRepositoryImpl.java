@@ -97,23 +97,15 @@ public class ProjectCategoryRepositoryImpl implements ProjectCategoryRepository 
     }
 
     @Override
-    public boolean existsBySlug(String slug) {
-        Integer count = jdbcTemplate.queryForObject(
-                "SELECT COUNT(1) FROM project_categories WHERE slug = :slug",
-                new MapSqlParameterSource("slug", slug),
-                Integer.class);
-        return count != null && count > 0;
-    }
-
-    @Override
-    public boolean existsBySlugForUpdate(long id, String slug) {
-        MapSqlParameterSource params = new MapSqlParameterSource()
-                .addValue("slug", slug)
-                .addValue("id", id);
-        Integer count = jdbcTemplate.queryForObject(
-                "SELECT COUNT(1) FROM project_categories WHERE slug = :slug AND category_id <> :id",
-                params,
-                Integer.class);
+    public boolean existsBySlug(String slug, Long excludeId) {
+        String sql = excludeId == null
+                ? "SELECT COUNT(1) FROM project_categories WHERE slug = :slug"
+                : "SELECT COUNT(1) FROM project_categories WHERE slug = :slug AND category_id <> :excludeId";
+        MapSqlParameterSource params = new MapSqlParameterSource("slug", slug);
+        if (excludeId != null) {
+            params.addValue("excludeId", excludeId);
+        }
+        Integer count = jdbcTemplate.queryForObject(sql, params, Integer.class);
         return count != null && count > 0;
     }
 
@@ -143,13 +135,19 @@ public class ProjectCategoryRepositoryImpl implements ProjectCategoryRepository 
     }
 
     @Override
-    public void updateDisplayOrder(long categoryId, int displayOrder) {
-        MapSqlParameterSource params = new MapSqlParameterSource()
-                .addValue("categoryId", categoryId)
-                .addValue("displayOrder", displayOrder);
-        jdbcTemplate.update(
+    public void updateDisplayOrders(List<Long> orderedIds) {
+        if (orderedIds == null || orderedIds.isEmpty()) {
+            return;
+        }
+        MapSqlParameterSource[] batchParams = new MapSqlParameterSource[orderedIds.size()];
+        for (int i = 0; i < orderedIds.size(); i++) {
+            batchParams[i] = new MapSqlParameterSource()
+                    .addValue("categoryId", orderedIds.get(i))
+                    .addValue("displayOrder", i + 1);
+        }
+        jdbcTemplate.batchUpdate(
                 "UPDATE project_categories SET display_order = :displayOrder WHERE category_id = :categoryId",
-                params);
+                batchParams);
     }
 
     @Override

@@ -38,7 +38,7 @@ public class ProjectCategoryServiceImpl implements ProjectCategoryService {
     public ResProjectCategoryDTO createCategory(ReqProjectCategoryDTO req) {
         String name = req.getCategoryName().trim();
         String slug = resolveSlug(req.getSlug(), name);
-        if (categoryRepository.existsBySlug(slug)) {
+        if (categoryRepository.existsBySlug(slug, null)) {
             throw new BadRequestException("Lĩnh vực có đường dẫn (slug) '" + slug + "' đã tồn tại.");
         }
 
@@ -82,7 +82,7 @@ public class ProjectCategoryServiceImpl implements ProjectCategoryService {
 
         String name = req.getCategoryName().trim();
         String slug = resolveSlug(req.getSlug(), name);
-        if (categoryRepository.existsBySlugForUpdate(id, slug)) {
+        if (categoryRepository.existsBySlug(slug, id)) {
             throw new BadRequestException("Lĩnh vực có đường dẫn (slug) '" + slug + "' đã tồn tại.");
         }
 
@@ -201,17 +201,13 @@ public class ProjectCategoryServiceImpl implements ProjectCategoryService {
                 : Math.min(requestedOrder - 1, maxIndex);
         ids.add(targetIndex, targetId);
 
-        for (int i = 0; i < ids.size(); i++) {
-            categoryRepository.updateDisplayOrder(ids.get(i), i + 1);
-        }
+        categoryRepository.updateDisplayOrders(ids);
         return targetIndex + 1;
     }
 
     private void compactOrdersAfterDelete() {
         List<Long> ids = categoryRepository.findAllIdsOrdered();
-        for (int i = 0; i < ids.size(); i++) {
-            categoryRepository.updateDisplayOrder(ids.get(i), i + 1);
-        }
+        categoryRepository.updateDisplayOrders(ids);
     }
 
     private ResProjectCategoryDTO toDTO(ProjectCategory c, long projectCount) {

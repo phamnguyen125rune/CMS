@@ -15,9 +15,7 @@ public interface ProjectCategoryRepository {
 
     List<ResProjectCategoryDTO> findAllWithCount(boolean activeOnly);
 
-    boolean existsBySlug(String slug);
-
-    boolean existsBySlugForUpdate(long id, String slug);
+    boolean existsBySlug(String slug, Long excludeId);
 
     long countProjectsUsing(long categoryId);
 
@@ -25,7 +23,7 @@ public interface ProjectCategoryRepository {
 
     List<Long> findAllIdsOrdered();
 
-    void updateDisplayOrder(long categoryId, int displayOrder);
+    void updateDisplayOrders(List<Long> orderedIds);
 
     int delete(long id);
 }
