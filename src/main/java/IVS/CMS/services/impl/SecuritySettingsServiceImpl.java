@@ -21,6 +21,7 @@ import IVS.CMS.config.LoginSecurityConfig;
 import IVS.CMS.config.OtpConfig;
 import IVS.CMS.config.PasswordPolicyConfig;
 import IVS.CMS.domain.RoleSecurityPolicy;
+import IVS.CMS.repositories.MfaRepository;
 import IVS.CMS.repositories.SecuritySettingsRepository;
 import IVS.CMS.security.SecurityService;
 import IVS.CMS.services.SecuritySettingsService;
@@ -55,6 +56,7 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
     private static final Set<String> VALID_MFA_MODES = Set.of("OFF", "OPTIONAL", "REQUIRED");
 
     private final SecuritySettingsRepository securitySettingsRepository;
+    private final MfaRepository mfaRepository;
     private final ObjectMapper objectMapper;
     private final ApplicationEventPublisher eventPublisher;
     private final LoginSecurityConfig loginSecurityConfig;
@@ -107,12 +109,14 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
 
     public SecuritySettingsServiceImpl(
             SecuritySettingsRepository securitySettingsRepository,
+            MfaRepository mfaRepository,
             ObjectMapper objectMapper,
             ApplicationEventPublisher eventPublisher,
             LoginSecurityConfig loginSecurityConfig,
             PasswordPolicyConfig passwordPolicyConfig,
             OtpConfig otpConfig) {
         this.securitySettingsRepository = securitySettingsRepository;
+        this.mfaRepository = mfaRepository;
         this.objectMapper = objectMapper;
         this.eventPublisher = eventPublisher;
         this.loginSecurityConfig = loginSecurityConfig;
@@ -248,23 +252,19 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
             throw new BadRequestException("Giới hạn phiên đăng nhập phải trong khoảng 0 (không giới hạn) - 20");
         }
 
-        if ("REQUIRED".equals(mfaMode)) {
-            if (!isMailConfigured()) {
-                throw new BadRequestException("Chưa cấu hình Gmail SMTP trong .env nên chưa thể bắt buộc 2FA.");
-            }
-            if (loginSecurityConfig.isProtectedRoleName(roleName)) {
-                long verifiedCount = securitySettingsRepository.countVerifiedMfaUsersByRoleId(roleId);
-                if (verifiedCount <= 0) {
-                    throw new BadRequestException(
-                            "Chống tự khóa Admin: Cần ít nhất 1 tài khoản thuộc vai trò '" + roleName
-                                    + "' đã bật 2FA trước khi đặt chế độ Bắt buộc.");
-                }
-            }
+        if ("REQUIRED".equals(mfaMode) && !isMailConfigured()) {
+            throw new BadRequestException("Chưa cấu hình Gmail SMTP trong .env nên chưa thể bắt buộc 2FA.");
         }
 
         RoleSecurityPolicy previous = securitySettingsRepository.findRolePolicyByRoleId(roleId).orElse(null);
         Long actorId = SecurityService.getCurrentUserId().orElse(null);
         securitySettingsRepository.upsertRolePolicy(roleId, mfaMode, maxSessions, actorId);
+
+        if ("OFF".equals(mfaMode)) {
+            mfaRepository.disableAllMethodsForRole(roleId);
+        } else if ("REQUIRED".equals(mfaMode)) {
+            mfaRepository.enableEmailOtpForRole(roleId, actorId);
+        }
 
         RoleSecurityPolicyDTO updated = getRolePolicies().stream()
                 .filter(p -> p.getRoleId() == roleId)

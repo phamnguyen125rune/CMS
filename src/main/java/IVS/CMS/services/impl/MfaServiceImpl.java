@@ -84,31 +84,19 @@ public class MfaServiceImpl implements MfaService {
             return new LoginMfaEvaluation(LoginMfaDecision.NONE, null);
         }
 
+        String mode = resolveRoleMfaMode(user);
+        if ("OFF".equalsIgnoreCase(mode)) {
+            return new LoginMfaEvaluation(LoginMfaDecision.NONE, null);
+        }
+        if ("REQUIRED".equalsIgnoreCase(mode)) {
+            return new LoginMfaEvaluation(LoginMfaDecision.VERIFY, null);
+        }
+
         Optional<UserMfaMethod> methodOpt = mfaRepository.findTotpMethodByUserId(user.getUserId());
         if (methodOpt.isPresent() && methodOpt.get().isVerified()) {
             return new LoginMfaEvaluation(LoginMfaDecision.VERIFY, null);
         }
-
-        if (user.getRoleId() == null) {
-            return new LoginMfaEvaluation(LoginMfaDecision.NONE, null);
-        }
-        RoleSecurityPolicy policy = securitySettingsRepository.findRolePolicyByRoleId(user.getRoleId()).orElse(null);
-        String mode = policy != null && policy.getMfaMode() != null ? policy.getMfaMode() : "OFF";
-        if (!"REQUIRED".equalsIgnoreCase(mode)) {
-            return new LoginMfaEvaluation(LoginMfaDecision.NONE, null);
-        }
-
-        int graceDays = settings.getGracePeriodDays();
-        if (graceDays <= 0) {
-            return new LoginMfaEvaluation(LoginMfaDecision.SETUP_REQUIRED, null);
-        }
-
-        LocalDateTime anchor = resolveGraceAnchor(user, policy);
-        LocalDateTime deadline = anchor.plusDays(graceDays);
-        if (LocalDateTime.now().isAfter(deadline)) {
-            return new LoginMfaEvaluation(LoginMfaDecision.SETUP_REQUIRED, deadline);
-        }
-        return new LoginMfaEvaluation(LoginMfaDecision.GRACE_PERIOD, deadline);
+        return new LoginMfaEvaluation(LoginMfaDecision.NONE, null);
     }
 
     @Override
@@ -158,6 +146,13 @@ public class MfaServiceImpl implements MfaService {
     @Transactional
     public MfaDTOs.SetupResponse beginSetupForCurrentUser() {
         User user = requireCurrentUser();
+        String roleMode = resolveRoleMfaMode(user);
+        if ("OFF".equalsIgnoreCase(roleMode)) {
+            throw new BadRequestException("Xác thực 2 lớp hiện không khả dụng.");
+        }
+        if ("REQUIRED".equalsIgnoreCase(roleMode)) {
+            throw new BadRequestException("Không thể thay đổi thiết lập này.");
+        }
         return beginSetup(user, user.getUserId());
     }
 
@@ -173,17 +168,16 @@ public class MfaServiceImpl implements MfaService {
     @Transactional
     public void disableForCurrentUser(String code) {
         User user = requireCurrentUser();
-        MfaSettings settings = securitySettingsService.getMfaSettings();
+        String roleMode = resolveRoleMfaMode(user);
+        if ("OFF".equalsIgnoreCase(roleMode)) {
+            throw new BadRequestException("Không thể thay đổi thiết lập này.");
+        }
+        if ("REQUIRED".equalsIgnoreCase(roleMode)) {
+            throw new BadRequestException("Không thể tắt xác thực 2 lớp.");
+        }
         mfaRepository.findTotpMethodByUserId(user.getUserId())
                 .filter(UserMfaMethod::isVerified)
                 .orElseThrow(() -> new BadRequestException("Tài khoản chưa bật xác thực 2 lớp (2FA)"));
-
-        if (settings.isEnabled() && user.getRoleId() != null) {
-            RoleSecurityPolicy policy = securitySettingsRepository.findRolePolicyByRoleId(user.getRoleId()).orElse(null);
-            if (policy != null && "REQUIRED".equalsIgnoreCase(policy.getMfaMode())) {
-                throw new BadRequestException("Vai trò hiện tại bắt buộc bật 2FA nên không thể tắt.");
-            }
-        }
 
         if (code != null && !code.isBlank()) {
             authOtpService.verifyMfaEmailOtp(user.getEmail(), code);
@@ -387,6 +381,14 @@ public class MfaServiceImpl implements MfaService {
     private void cleanupExpiredChallengeStates() {
         Instant now = Instant.now();
         challengeStates.entrySet().removeIf(entry -> entry.getValue().expiresAt.isBefore(now));
+    }
+
+    private String resolveRoleMfaMode(User user) {
+        if (user == null || user.getRoleId() == null) {
+            return "OFF";
+        }
+        RoleSecurityPolicy policy = securitySettingsRepository.findRolePolicyByRoleId(user.getRoleId()).orElse(null);
+        return policy != null && policy.getMfaMode() != null ? policy.getMfaMode() : "OFF";
     }
 
     private User requireCurrentUser() {
