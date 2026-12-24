@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
@@ -27,6 +28,7 @@ import org.springframework.stereotype.Service;
 
 import com.nimbusds.jose.util.Base64;
 
+import IVS.CMS.services.SecuritySettingsService;
 import IVS.CMS.services.dto.response.ResLoginDTO;
 
 @Service
@@ -37,6 +39,7 @@ public class SecurityService {
     public static final MacAlgorithm JWT_ALGORITHM = MacAlgorithm.HS512;
 
     private final JwtEncoder jwtEncoder;
+    private final SecuritySettingsService securitySettingsService;
 
     @Value("${CMS.jwt.base64-secret}")
     private String jwtKey;
@@ -47,13 +50,15 @@ public class SecurityService {
     @Value("${CMS.jwt.refresh-token-validity-in-seconds}")
     private long refreshTokenExpiration;
 
-    public SecurityService(JwtEncoder jwtEncoder) {
+    public SecurityService(JwtEncoder jwtEncoder, SecuritySettingsService securitySettingsService) {
         this.jwtEncoder = jwtEncoder;
+        this.securitySettingsService = securitySettingsService;
     }
 
     public String createAccessToken(ResLoginDTO.UserLogin res) {
         Instant now = Instant.now();
-        Instant validity = now.plus(this.accessTokenJwtExpiration, ChronoUnit.SECONDS);
+        long accessSeconds = securitySettingsService.getSessionSettings().getAccessTokenMinutes() * 60L;
+        Instant validity = now.plus(accessSeconds > 0 ? accessSeconds : this.accessTokenJwtExpiration, ChronoUnit.SECONDS);
 
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuedAt(now)
@@ -69,7 +74,8 @@ public class SecurityService {
 
     public String createRefreshToken(ResLoginDTO.UserLogin res) {
         Instant now = Instant.now();
-        Instant validity = now.plus(this.refreshTokenExpiration, ChronoUnit.SECONDS);
+        long refreshSeconds = securitySettingsService.getSessionSettings().getRefreshTokenDays() * 86400L;
+        Instant validity = now.plus(refreshSeconds > 0 ? refreshSeconds : this.refreshTokenExpiration, ChronoUnit.SECONDS);
 
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuedAt(now)
@@ -126,6 +132,43 @@ public class SecurityService {
             }
         }
         return null;
+    }
+
+    public String createMfaChallengeToken(long userId, String email, String purpose) {
+        Instant now = Instant.now();
+        Instant validity = now.plus(5, ChronoUnit.MINUTES);
+
+        JwtClaimsSet claims = JwtClaimsSet.builder()
+                .id(UUID.randomUUID().toString())
+                .issuedAt(now)
+                .expiresAt(validity)
+                .subject(email)
+                .claim("token_type", "mfa_challenge")
+                .claim("purpose", purpose)
+                .claim("user_id", userId)
+                .build();
+
+        JwsHeader jwsHeader = JwsHeader.with(JWT_ALGORITHM).build();
+        return this.jwtEncoder.encode(JwtEncoderParameters.from(jwsHeader, claims)).getTokenValue();
+    }
+
+    public Jwt checkValidMfaChallengeToken(String token, String expectedPurpose) {
+        NimbusJwtDecoder jwtDecoder = NimbusJwtDecoder.withSecretKey(getSecretKey())
+                .macAlgorithm(JWT_ALGORITHM)
+                .build();
+        try {
+            Jwt jwt = jwtDecoder.decode(token);
+            if (!"mfa_challenge".equals(jwt.getClaimAsString("token_type"))) {
+                throw new BadCredentialsException("MFA ticket không hợp lệ");
+            }
+            if (expectedPurpose != null && !expectedPurpose.equals(jwt.getClaimAsString("purpose"))) {
+                throw new BadCredentialsException("Mục đích MFA ticket không khớp");
+            }
+            return jwt;
+        } catch (Exception e) {
+            log.warn("MFA challenge ticket validation failed: {}", e.getMessage());
+            throw new BadCredentialsException("Phiên xác thực 2FA đã hết hạn hoặc không hợp lệ", e);
+        }
     }
 
     public Jwt checkValidRefreshToken(String token) {

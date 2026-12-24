@@ -33,7 +33,7 @@ Hệ thống tách biệt hoàn toàn cấu hình nhạy cảm khỏi mã nguồ
 
 Ứng dụng xác thực API bằng **JWT Bearer Token** và dùng `SessionCreationPolicy.IF_REQUIRED` để hỗ trợ luồng OAuth2 Login (sau khi cấp one-time ticket, session tạm được xóa ngay).
 
-> Trên môi trường production, kích hoạt `SPRING_PROFILES_ACTIVE=prod` để tự động tắt Swagger UI, bật `REFRESH_COOKIE_SECURE=true` và giảm log `JdbcTemplate` về `INFO`.
+> Trên môi trường production, cấu hình trong `.env`: `OPENAPI_ENABLED=false`, `REFRESH_COOKIE_SECURE=true`, `JDBC_LOG_LEVEL=INFO`.
 
 ```mermaid
 sequenceDiagram
