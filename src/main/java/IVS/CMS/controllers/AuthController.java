@@ -100,6 +100,12 @@ public class AuthController {
                 req.getMfaTicket(), req.getCode(), request, response));
     }
 
+    @PostMapping("/auth/mfa/resend")
+    public ResponseEntity<Void> resendMfaOtp(@RequestBody MfaDTOs.TicketRequest req) {
+        this.mfaService.resendChallengeOtp(req.getMfaTicket());
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping("/auth/mfa/setup-ticket/begin")
     public ResponseEntity<MfaDTOs.SetupResponse> beginMfaSetupWithTicket(
             @RequestBody MfaDTOs.TicketRequest req) {

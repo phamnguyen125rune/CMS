@@ -32,6 +32,7 @@ public class SecurityConfiguration {
                         "/api/v1/auth/refresh",
                         "/api/v1/auth/oauth/exchange",
                         "/api/v1/auth/mfa/verify",
+                        "/api/v1/auth/mfa/resend",
                         "/api/v1/auth/mfa/setup-ticket/begin",
                         "/api/v1/auth/mfa/setup-ticket/confirm",
                         "/oauth2/**",

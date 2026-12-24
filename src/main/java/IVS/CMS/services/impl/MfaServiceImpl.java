@@ -7,9 +7,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.stream.Collectors;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
@@ -22,9 +20,8 @@ import IVS.CMS.domain.UserMfaMethod;
 import IVS.CMS.repositories.MfaRepository;
 import IVS.CMS.repositories.SecuritySettingsRepository;
 import IVS.CMS.repositories.UserRepository;
-import IVS.CMS.security.SecretEncryptionService;
 import IVS.CMS.security.SecurityService;
-import IVS.CMS.security.TotpUtil;
+import IVS.CMS.services.AuthOtpService;
 import IVS.CMS.services.AuthTokenService;
 import IVS.CMS.services.MfaService;
 import IVS.CMS.services.SecuritySettingsService;
@@ -38,7 +35,7 @@ import jakarta.servlet.http.HttpServletResponse;
 @Service
 public class MfaServiceImpl implements MfaService {
 
-    private static final int RECOVERY_CODE_COUNT = 8;
+    private static final String EMAIL_OTP_MARKER = "EMAIL_OTP";
 
     private static final class ChallengeState {
         final AtomicInteger failures = new AtomicInteger(0);
@@ -55,20 +52,17 @@ public class MfaServiceImpl implements MfaService {
     private final MfaRepository mfaRepository;
     private final SecuritySettingsService securitySettingsService;
     private final SecuritySettingsRepository securitySettingsRepository;
-    private final SecretEncryptionService secretEncryptionService;
+    private final AuthOtpService authOtpService;
     private final UserRepository userRepository;
     private final SecurityService securityService;
     private final AuthTokenService authTokenService;
     private final ApplicationEventPublisher eventPublisher;
 
-    @Value("${cms.mfa.issuer:IVS CMS}")
-    private String issuer;
-
     public MfaServiceImpl(
             MfaRepository mfaRepository,
             SecuritySettingsService securitySettingsService,
             SecuritySettingsRepository securitySettingsRepository,
-            SecretEncryptionService secretEncryptionService,
+            AuthOtpService authOtpService,
             UserRepository userRepository,
             SecurityService securityService,
             AuthTokenService authTokenService,
@@ -76,7 +70,7 @@ public class MfaServiceImpl implements MfaService {
         this.mfaRepository = mfaRepository;
         this.securitySettingsService = securitySettingsService;
         this.securitySettingsRepository = securitySettingsRepository;
-        this.secretEncryptionService = secretEncryptionService;
+        this.authOtpService = authOtpService;
         this.userRepository = userRepository;
         this.securityService = securityService;
         this.authTokenService = authTokenService;
@@ -86,35 +80,37 @@ public class MfaServiceImpl implements MfaService {
     @Override
     public LoginMfaEvaluation evaluateLoginMfa(User user) {
         MfaSettings settings = securitySettingsService.getMfaSettings();
-        if (!settings.isEnabled() || !secretEncryptionService.isConfigured() || user == null || user.getUserId() == null) {
+        if (!settings.isEnabled() || !authOtpService.isMailConfigured() || user == null || user.getUserId() == null) {
             return new LoginMfaEvaluation(LoginMfaDecision.NONE, null);
+        }
+
+        String mode = resolveRoleMfaMode(user);
+        if ("OFF".equalsIgnoreCase(mode)) {
+            return new LoginMfaEvaluation(LoginMfaDecision.NONE, null);
+        }
+        if ("REQUIRED".equalsIgnoreCase(mode)) {
+            return new LoginMfaEvaluation(LoginMfaDecision.VERIFY, null);
         }
 
         Optional<UserMfaMethod> methodOpt = mfaRepository.findTotpMethodByUserId(user.getUserId());
         if (methodOpt.isPresent() && methodOpt.get().isVerified()) {
             return new LoginMfaEvaluation(LoginMfaDecision.VERIFY, null);
         }
+        return new LoginMfaEvaluation(LoginMfaDecision.NONE, null);
+    }
 
-        if (user.getRoleId() == null) {
-            return new LoginMfaEvaluation(LoginMfaDecision.NONE, null);
+    @Override
+    public void sendChallengeOtp(User user) {
+        if (user == null || user.getEmail() == null || user.getEmail().isBlank()) {
+            throw new BadRequestException("Tài khoản chưa có email để nhận mã xác thực 2 lớp");
         }
-        RoleSecurityPolicy policy = securitySettingsRepository.findRolePolicyByRoleId(user.getRoleId()).orElse(null);
-        String mode = policy != null && policy.getMfaMode() != null ? policy.getMfaMode() : "OFF";
-        if (!"REQUIRED".equalsIgnoreCase(mode)) {
-            return new LoginMfaEvaluation(LoginMfaDecision.NONE, null);
-        }
+        authOtpService.sendMfaEmailOtp(user.getEmail());
+    }
 
-        int graceDays = settings.getGracePeriodDays();
-        if (graceDays <= 0) {
-            return new LoginMfaEvaluation(LoginMfaDecision.SETUP_REQUIRED, null);
-        }
-
-        LocalDateTime anchor = resolveGraceAnchor(user, policy);
-        LocalDateTime deadline = anchor.plusDays(graceDays);
-        if (LocalDateTime.now().isAfter(deadline)) {
-            return new LoginMfaEvaluation(LoginMfaDecision.SETUP_REQUIRED, deadline);
-        }
-        return new LoginMfaEvaluation(LoginMfaDecision.GRACE_PERIOD, deadline);
+    @Override
+    public void resendChallengeOtp(String mfaTicket) {
+        TicketResolution resolved = resolveUserFromTicketWithState(mfaTicket, "verify");
+        authOtpService.sendMfaEmailOtp(resolved.user().getEmail());
     }
 
     @Override
@@ -136,11 +132,11 @@ public class MfaServiceImpl implements MfaService {
 
         return MfaDTOs.StatusResponse.builder()
                 .globalEnabled(settings.isEnabled())
-                .totpKeyConfigured(secretEncryptionService.isConfigured())
+                .totpKeyConfigured(authOtpService.isMailConfigured())
                 .enabled(verified)
                 .roleMfaMode(roleMode)
-                .recoveryCodesEnabled(settings.isRecoveryCodesEnabled())
-                .remainingRecoveryCodes(verified ? mfaRepository.countUnusedRecoveryCodes(user.getUserId()) : 0)
+                .recoveryCodesEnabled(false)
+                .remainingRecoveryCodes(0)
                 .verifiedAt(verified ? methodOpt.get().getVerifiedAt() : null)
                 .graceDeadline(graceDeadline)
                 .build();
@@ -150,6 +146,13 @@ public class MfaServiceImpl implements MfaService {
     @Transactional
     public MfaDTOs.SetupResponse beginSetupForCurrentUser() {
         User user = requireCurrentUser();
+        String roleMode = resolveRoleMfaMode(user);
+        if ("OFF".equalsIgnoreCase(roleMode)) {
+            throw new BadRequestException("Xác thực 2 lớp hiện không khả dụng.");
+        }
+        if ("REQUIRED".equalsIgnoreCase(roleMode)) {
+            throw new BadRequestException("Không thể thay đổi thiết lập này.");
+        }
         return beginSetup(user, user.getUserId());
     }
 
@@ -157,27 +160,29 @@ public class MfaServiceImpl implements MfaService {
     @Transactional
     public MfaDTOs.RecoveryCodesResponse confirmSetupForCurrentUser(String code) {
         User user = requireCurrentUser();
-        List<String> recoveryCodes = confirmSetup(user, code, user.getUserId());
-        return MfaDTOs.RecoveryCodesResponse.builder().recoveryCodes(recoveryCodes).build();
+        confirmSetup(user, code, user.getUserId());
+        return MfaDTOs.RecoveryCodesResponse.builder().recoveryCodes(List.of()).build();
     }
 
     @Override
     @Transactional
     public void disableForCurrentUser(String code) {
         User user = requireCurrentUser();
-        MfaSettings settings = securitySettingsService.getMfaSettings();
-        UserMfaMethod method = mfaRepository.findTotpMethodByUserId(user.getUserId())
+        String roleMode = resolveRoleMfaMode(user);
+        if ("OFF".equalsIgnoreCase(roleMode)) {
+            throw new BadRequestException("Không thể thay đổi thiết lập này.");
+        }
+        if ("REQUIRED".equalsIgnoreCase(roleMode)) {
+            throw new BadRequestException("Không thể tắt xác thực 2 lớp.");
+        }
+        mfaRepository.findTotpMethodByUserId(user.getUserId())
                 .filter(UserMfaMethod::isVerified)
                 .orElseThrow(() -> new BadRequestException("Tài khoản chưa bật xác thực 2 lớp (2FA)"));
 
-        if (settings.isEnabled() && user.getRoleId() != null) {
-            RoleSecurityPolicy policy = securitySettingsRepository.findRolePolicyByRoleId(user.getRoleId()).orElse(null);
-            if (policy != null && "REQUIRED".equalsIgnoreCase(policy.getMfaMode())) {
-                throw new BadRequestException("Vai trò hiện tại bắt buộc bật 2FA nên không thể tắt.");
-            }
+        if (code != null && !code.isBlank()) {
+            authOtpService.verifyMfaEmailOtp(user.getEmail(), code);
         }
 
-        verifyTotpOrRecovery(user.getUserId(), method, code);
         mfaRepository.deleteRecoveryCodesByUserId(user.getUserId());
         mfaRepository.deleteAllMethodsByUserId(user.getUserId());
 
@@ -194,30 +199,7 @@ public class MfaServiceImpl implements MfaService {
     @Override
     @Transactional
     public MfaDTOs.RecoveryCodesResponse regenerateRecoveryCodesForCurrentUser(String code) {
-        User user = requireCurrentUser();
-        MfaSettings settings = securitySettingsService.getMfaSettings();
-        if (!settings.isRecoveryCodesEnabled()) {
-            throw new BadRequestException("Hệ thống đang tắt tính năng mã khôi phục 2FA");
-        }
-        UserMfaMethod method = mfaRepository.findTotpMethodByUserId(user.getUserId())
-                .filter(UserMfaMethod::isVerified)
-                .orElseThrow(() -> new BadRequestException("Tài khoản chưa bật xác thực 2 lớp (2FA)"));
-
-        String secret = secretEncryptionService.decrypt(method.getSecretEncrypted());
-        if (!TotpUtil.verifyCode(secret, code)) {
-            throw new BadRequestException("Mã xác thực TOTP không hợp lệ");
-        }
-
-        List<String> newCodes = issueRecoveryCodes(user.getUserId());
-        eventPublisher.publishEvent(new AuditLogEvent(
-                user.getUserId(),
-                "MFA",
-                user.getUserId(),
-                "MFA_RECOVERY_REGENERATED",
-                Map.of("userId", user.getUserId()),
-                Map.of("count", newCodes.size()),
-                200));
-        return MfaDTOs.RecoveryCodesResponse.builder().recoveryCodes(newCodes).build();
+        throw new BadRequestException("Xác thực 2 lớp qua Email không sử dụng mã khôi phục.");
     }
 
     @Override
@@ -229,12 +211,12 @@ public class MfaServiceImpl implements MfaService {
             HttpServletResponse response) {
         TicketResolution resolved = resolveUserFromTicketWithState(mfaTicket, "verify");
         User user = resolved.user();
-        UserMfaMethod method = mfaRepository.findTotpMethodByUserId(user.getUserId())
+        mfaRepository.findTotpMethodByUserId(user.getUserId())
                 .filter(UserMfaMethod::isVerified)
                 .orElseThrow(() -> new BadRequestException("Tài khoản chưa hoàn tất thiết lập 2FA"));
 
         try {
-            verifyTotpOrRecovery(user.getUserId(), method, code);
+            authOtpService.verifyMfaEmailOtp(user.getEmail(), code);
         } catch (BadRequestException ex) {
             int maxAttempts = Math.max(3, securitySettingsService.getMfaSettings().getMaxChallengeAttempts());
             int failed = resolved.state().failures.incrementAndGet();
@@ -257,7 +239,7 @@ public class MfaServiceImpl implements MfaService {
                     user.getUserId(),
                     "MFA_LOGIN_FAILED",
                     Map.of("email", user.getEmail()),
-                    Map.of("reason", "INVALID_MFA_CODE", "failedAttempts", failed, "remaining", maxAttempts - failed),
+                    Map.of("reason", "INVALID_MFA_EMAIL_OTP", "failedAttempts", failed, "remaining", maxAttempts - failed),
                     401));
             throw new BadRequestException(
                     ex.getMessage() + " (còn " + (maxAttempts - failed) + " lần thử)");
@@ -270,7 +252,7 @@ public class MfaServiceImpl implements MfaService {
                 "AUTH",
                 user.getUserId(),
                 "MFA_LOGIN_SUCCESS",
-                Map.of("email", user.getEmail()),
+                Map.of("email", user.getEmail(), "method", "EMAIL_OTP"),
                 Map.of("userId", user.getUserId()),
                 200));
         return result;
@@ -292,64 +274,52 @@ public class MfaServiceImpl implements MfaService {
             HttpServletResponse response) {
         TicketResolution resolved = resolveUserFromTicketWithState(mfaTicket, "setup");
         User user = resolved.user();
-        List<String> recoveryCodes;
         try {
-            recoveryCodes = confirmSetup(user, code, user.getUserId());
+            confirmSetup(user, code, user.getUserId());
         } catch (BadRequestException ex) {
             int maxAttempts = Math.max(3, securitySettingsService.getMfaSettings().getMaxChallengeAttempts());
             int failed = resolved.state().failures.incrementAndGet();
             if (failed >= maxAttempts) {
                 resolved.state().burned = true;
                 throw new BadRequestException(
-                        "Bạn đã nhập sai mã thiết lập 2FA quá " + maxAttempts + " lần. Vui lòng đăng nhập lại.");
+                        "Bạn đã nhập sai mã xác thực quá " + maxAttempts + " lần. Vui lòng đăng nhập lại.");
             }
             throw ex;
         }
         resolved.state().burned = true;
         ResLoginDTO result = authTokenService.issueTokens(user, request, response, null);
-        if (!recoveryCodes.isEmpty()) {
-            result.setMfaRecoveryCodes(recoveryCodes);
-        }
         eventPublisher.publishEvent(new AuditLogEvent(
                 user.getUserId(),
                 "AUTH",
                 user.getUserId(),
                 "MFA_ENROLL_LOGIN_SUCCESS",
-                Map.of("email", user.getEmail()),
+                Map.of("email", user.getEmail(), "method", "EMAIL_OTP"),
                 Map.of("userId", user.getUserId()),
                 200));
         return result;
     }
 
     private MfaDTOs.SetupResponse beginSetup(User user, Long actorId) {
-        if (!secretEncryptionService.isConfigured()) {
-            throw new BadRequestException("Chưa cấu hình TOTP_ENCRYPTION_KEY trong biến môi trường .env");
+        if (!authOtpService.isMailConfigured()) {
+            throw new BadRequestException("Hệ thống chưa cấu hình Gmail SMTP để gửi mã xác thực.");
         }
-        String secret = TotpUtil.generateSecretBase32();
-        String encrypted = secretEncryptionService.encrypt(secret);
-        mfaRepository.upsertTotpMethod(user.getUserId(), encrypted, false, actorId);
+        mfaRepository.upsertTotpMethod(user.getUserId(), EMAIL_OTP_MARKER, false, actorId);
+        authOtpService.sendMfaEmailOtp(user.getEmail());
 
-        String otpauthUri = TotpUtil.buildOtpAuthUri(issuer, user.getEmail(), secret);
         return MfaDTOs.SetupResponse.builder()
-                .secret(secret)
-                .otpauthUri(otpauthUri)
-                .issuer(issuer)
+                .secret(maskEmail(user.getEmail()))
+                .otpauthUri("")
+                .issuer(EMAIL_OTP_MARKER)
                 .build();
     }
 
-    private List<String> confirmSetup(User user, String code, Long actorId) {
-        UserMfaMethod pending = mfaRepository.findTotpMethodByUserId(user.getUserId())
-                .orElseThrow(() -> new BadRequestException("Vui lòng khởi tạo thiết lập 2FA trước khi xác nhận"));
+    private void confirmSetup(User user, String code, Long actorId) {
+        mfaRepository.findTotpMethodByUserId(user.getUserId())
+                .orElseThrow(() -> new BadRequestException("Vui lòng bấm gửi mã xác thực trước khi xác nhận"));
 
-        String secret = secretEncryptionService.decrypt(pending.getSecretEncrypted());
-        if (!TotpUtil.verifyCode(secret, code)) {
-            throw new BadRequestException("Mã xác thực 6 chữ số không đúng hoặc đã hết hạn");
-        }
-
+        authOtpService.verifyMfaEmailOtp(user.getEmail(), code);
         mfaRepository.markTotpVerified(user.getUserId(), actorId);
-        List<String> recoveryCodes = securitySettingsService.getMfaSettings().isRecoveryCodesEnabled()
-                ? issueRecoveryCodes(user.getUserId())
-                : List.of();
+        mfaRepository.deleteRecoveryCodesByUserId(user.getUserId());
 
         eventPublisher.publishEvent(new AuditLogEvent(
                 user.getUserId(),
@@ -357,47 +327,20 @@ public class MfaServiceImpl implements MfaService {
                 user.getUserId(),
                 "MFA_ENABLED",
                 Map.of("userId", user.getUserId()),
-                Map.of("method", "TOTP", "recoveryCodesIssued", recoveryCodes.size()),
+                Map.of("method", EMAIL_OTP_MARKER),
                 200));
-        return recoveryCodes;
     }
 
-    private void verifyTotpOrRecovery(long userId, UserMfaMethod method, String rawCode) {
-        if (rawCode == null || rawCode.isBlank()) {
-            throw new BadRequestException("Vui lòng nhập mã xác thực 2FA hoặc mã khôi phục");
+    private String maskEmail(String email) {
+        if (email == null || !email.contains("@")) {
+            return "email đã đăng ký";
         }
-        String trimmed = rawCode.trim();
-        String secret = secretEncryptionService.decrypt(method.getSecretEncrypted());
-        if (TotpUtil.verifyCode(secret, trimmed)) {
-            return;
-        }
-        if (securitySettingsService.getMfaSettings().isRecoveryCodesEnabled()) {
-            String normalized = TotpUtil.normalizeRecoveryCode(trimmed);
-            if (normalized.length() == 8) {
-                String hash = TotpUtil.hashRecoveryCode(normalized);
-                if (mfaRepository.consumeRecoveryCode(userId, hash)) {
-                    eventPublisher.publishEvent(new AuditLogEvent(
-                            userId,
-                            "MFA",
-                            userId,
-                            "MFA_RECOVERY_CODE_USED",
-                            Map.of("userId", userId),
-                            Map.of("remaining", mfaRepository.countUnusedRecoveryCodes(userId)),
-                            200));
-                    return;
-                }
-            }
-        }
-        throw new BadRequestException("Mã xác thực 2FA hoặc mã khôi phục không hợp lệ");
-    }
-
-    private List<String> issueRecoveryCodes(long userId) {
-        List<String> plainCodes = TotpUtil.generateRecoveryCodes(RECOVERY_CODE_COUNT);
-        List<String> hashes = plainCodes.stream()
-                .map(TotpUtil::hashRecoveryCode)
-                .collect(Collectors.toList());
-        mfaRepository.replaceRecoveryCodes(userId, hashes);
-        return plainCodes;
+        String[] parts = email.split("@", 2);
+        String name = parts[0];
+        String maskedName = name.length() <= 2
+                ? name.charAt(0) + "***"
+                : name.substring(0, 2) + "***";
+        return maskedName + "@" + parts[1];
     }
 
     private record TicketResolution(User user, ChallengeState state) {
@@ -438,6 +381,14 @@ public class MfaServiceImpl implements MfaService {
     private void cleanupExpiredChallengeStates() {
         Instant now = Instant.now();
         challengeStates.entrySet().removeIf(entry -> entry.getValue().expiresAt.isBefore(now));
+    }
+
+    private String resolveRoleMfaMode(User user) {
+        if (user == null || user.getRoleId() == null) {
+            return "OFF";
+        }
+        RoleSecurityPolicy policy = securitySettingsRepository.findRolePolicyByRoleId(user.getRoleId()).orElse(null);
+        return policy != null && policy.getMfaMode() != null ? policy.getMfaMode() : "OFF";
     }
 
     private User requireCurrentUser() {

@@ -21,8 +21,8 @@ import IVS.CMS.config.LoginSecurityConfig;
 import IVS.CMS.config.OtpConfig;
 import IVS.CMS.config.PasswordPolicyConfig;
 import IVS.CMS.domain.RoleSecurityPolicy;
+import IVS.CMS.repositories.MfaRepository;
 import IVS.CMS.repositories.SecuritySettingsRepository;
-import IVS.CMS.security.SecretEncryptionService;
 import IVS.CMS.security.SecurityService;
 import IVS.CMS.services.SecuritySettingsService;
 import IVS.CMS.services.dto.security.PublicSecurityPolicyDTO;
@@ -56,12 +56,12 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
     private static final Set<String> VALID_MFA_MODES = Set.of("OFF", "OPTIONAL", "REQUIRED");
 
     private final SecuritySettingsRepository securitySettingsRepository;
+    private final MfaRepository mfaRepository;
     private final ObjectMapper objectMapper;
     private final ApplicationEventPublisher eventPublisher;
     private final LoginSecurityConfig loginSecurityConfig;
     private final PasswordPolicyConfig passwordPolicyConfig;
     private final OtpConfig otpConfig;
-    private final SecretEncryptionService secretEncryptionService;
 
     @Value("${CMS.jwt.base64-secret:}")
     private String jwtSecret;
@@ -109,19 +109,19 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
 
     public SecuritySettingsServiceImpl(
             SecuritySettingsRepository securitySettingsRepository,
+            MfaRepository mfaRepository,
             ObjectMapper objectMapper,
             ApplicationEventPublisher eventPublisher,
             LoginSecurityConfig loginSecurityConfig,
             PasswordPolicyConfig passwordPolicyConfig,
-            OtpConfig otpConfig,
-            SecretEncryptionService secretEncryptionService) {
+            OtpConfig otpConfig) {
         this.securitySettingsRepository = securitySettingsRepository;
+        this.mfaRepository = mfaRepository;
         this.objectMapper = objectMapper;
         this.eventPublisher = eventPublisher;
         this.loginSecurityConfig = loginSecurityConfig;
         this.passwordPolicyConfig = passwordPolicyConfig;
         this.otpConfig = otpConfig;
-        this.secretEncryptionService = secretEncryptionService;
     }
 
     @Override
@@ -155,7 +155,7 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
         upsertSetting(KEY_OAUTH, normalized.getOauth(), "Cấu hình đăng nhập Google OAuth2", currentUserId);
         upsertSetting(KEY_OTP, normalized.getOtp(), "Cấu hình mã OTP gửi qua email", currentUserId);
         upsertSetting(KEY_CAPTCHA, normalized.getCaptcha(), "Cấu hình Cloudflare Turnstile (CAPTCHA tùy chọn)", currentUserId);
-        upsertSetting(KEY_MFA, normalized.getMfa(), "Cấu hình xác thực 2 lớp (2FA / TOTP)", currentUserId);
+        upsertSetting(KEY_MFA, normalized.getMfa(), "Cấu hình xác thực 2 lớp (2FA / Email OTP)", currentUserId);
 
         cachedSettings = null;
         SecuritySettingsDTO updated = getSettings();
@@ -252,23 +252,19 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
             throw new BadRequestException("Giới hạn phiên đăng nhập phải trong khoảng 0 (không giới hạn) - 20");
         }
 
-        if ("REQUIRED".equals(mfaMode)) {
-            if (!secretEncryptionService.isConfigured()) {
-                throw new BadRequestException("Chưa cấu hình TOTP_ENCRYPTION_KEY trong .env nên chưa thể bắt buộc 2FA.");
-            }
-            if (loginSecurityConfig.isProtectedRoleName(roleName)) {
-                long verifiedCount = securitySettingsRepository.countVerifiedMfaUsersByRoleId(roleId);
-                if (verifiedCount <= 0) {
-                    throw new BadRequestException(
-                            "Chống tự khóa Admin: Cần ít nhất 1 tài khoản thuộc vai trò '" + roleName
-                                    + "' đã bật 2FA trước khi đặt chế độ Bắt buộc.");
-                }
-            }
+        if ("REQUIRED".equals(mfaMode) && !isMailConfigured()) {
+            throw new BadRequestException("Chưa cấu hình Gmail SMTP trong .env nên chưa thể bắt buộc 2FA.");
         }
 
         RoleSecurityPolicy previous = securitySettingsRepository.findRolePolicyByRoleId(roleId).orElse(null);
         Long actorId = SecurityService.getCurrentUserId().orElse(null);
         securitySettingsRepository.upsertRolePolicy(roleId, mfaMode, maxSessions, actorId);
+
+        if ("OFF".equals(mfaMode)) {
+            mfaRepository.disableAllMethodsForRole(roleId);
+        } else if ("REQUIRED".equals(mfaMode)) {
+            mfaRepository.enableEmailOtpForRole(roleId, actorId);
+        }
 
         RoleSecurityPolicyDTO updated = getRolePolicies().stream()
                 .filter(p -> p.getRoleId() == roleId)
@@ -514,14 +510,14 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
         if (m.getMaxChallengeAttempts() < 3 || m.getMaxChallengeAttempts() > 10) {
             throw new BadRequestException("Số lần nhập sai mã 2FA tối đa phải trong khoảng 3 - 10");
         }
-        if (m.isEnabled() && !secretEncryptionService.isConfigured()) {
+        if (m.isEnabled() && !isMailConfigured()) {
             throw new BadRequestException(
-                    "Chưa cấu hình TOTP_ENCRYPTION_KEY trong .env nên chưa thể bật xác thực 2 lớp (2FA).");
+                    "Chưa cấu hình Gmail SMTP trong .env nên chưa thể bật xác thực 2 lớp (2FA).");
         }
         return MfaSettings.builder()
                 .enabled(m.isEnabled())
                 .gracePeriodDays(m.getGracePeriodDays())
-                .recoveryCodesEnabled(m.isRecoveryCodesEnabled())
+                .recoveryCodesEnabled(false)
                 .maxChallengeAttempts(m.getMaxChallengeAttempts())
                 .build();
     }
@@ -576,23 +572,28 @@ public class SecuritySettingsServiceImpl implements SecuritySettingsService {
                 .mfa(MfaSettings.builder()
                         .enabled(false)
                         .gracePeriodDays(7)
-                        .recoveryCodesEnabled(true)
+                        .recoveryCodesEnabled(false)
                         .maxChallengeAttempts(5)
                         .build())
                 .build();
     }
 
     private EnvStatus buildEnvStatus() {
+        boolean mailReady = isMailConfigured();
         return EnvStatus.builder()
                 .jwtSecretConfigured(!isBlank(jwtSecret))
                 .refreshCookieSecure(refreshCookieSecure)
                 .openApiEnabled(openApiEnabled)
-                .mailConfigured(!isBlank(mailUsername) && !isBlank(mailPassword))
+                .mailConfigured(mailReady)
                 .googleOAuthConfigured(!isBlank(googleClientId) && !isBlank(googleClientSecret))
                 .cloudinaryConfigured(!isBlank(cloudinaryCloudName) && !isBlank(cloudinaryApiKey) && !isBlank(cloudinaryApiSecret))
                 .turnstileSecretConfigured(!isBlank(turnstileSecretKey))
-                .totpEncryptionKeyConfigured(secretEncryptionService.isConfigured())
+                .totpEncryptionKeyConfigured(mailReady)
                 .build();
+    }
+
+    private boolean isMailConfigured() {
+        return !isBlank(mailUsername) && !isBlank(mailPassword);
     }
 
     private boolean isBlank(String value) {

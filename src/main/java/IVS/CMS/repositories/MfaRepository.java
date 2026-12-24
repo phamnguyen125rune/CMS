@@ -22,4 +22,8 @@ public interface MfaRepository {
     int countUnusedRecoveryCodes(long userId);
 
     boolean consumeRecoveryCode(long userId, String codeHash);
+
+    int enableEmailOtpForRole(long roleId, Long actorId);
+
+    int disableAllMethodsForRole(long roleId);
 }

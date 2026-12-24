@@ -118,4 +118,40 @@ public class MfaRepositoryImpl implements MfaRepository {
                 """;
         return jdbcTemplate.update(sql, userId, codeHash) > 0;
     }
+
+    @Override
+    public int enableEmailOtpForRole(long roleId, Long actorId) {
+        String sql = """
+                INSERT INTO user_mfa_methods (
+                    user_id, method, secret_encrypted, is_verified, is_primary,
+                    verified_at, created_by, updated_by
+                )
+                SELECT u.user_id, ?, 'EMAIL_OTP', TRUE, TRUE, NOW(6), ?, ?
+                FROM users u
+                WHERE u.role_id = ?
+                  AND u.deleted_at IS NULL
+                  AND u.is_active = TRUE
+                ON DUPLICATE KEY UPDATE
+                    secret_encrypted = 'EMAIL_OTP',
+                    is_verified = TRUE,
+                    is_primary = TRUE,
+                    verified_at = COALESCE(verified_at, NOW(6)),
+                    updated_by = VALUES(updated_by)
+                """;
+        return jdbcTemplate.update(sql, METHOD_TOTP, actorId, actorId, roleId);
+    }
+
+    @Override
+    public int disableAllMethodsForRole(long roleId) {
+        jdbcTemplate.update("""
+                DELETE rc FROM user_mfa_recovery_codes rc
+                INNER JOIN users u ON u.user_id = rc.user_id
+                WHERE u.role_id = ?
+                """, roleId);
+        return jdbcTemplate.update("""
+                DELETE mfa FROM user_mfa_methods mfa
+                INNER JOIN users u ON u.user_id = mfa.user_id
+                WHERE u.role_id = ?
+                """, roleId);
+    }
 }

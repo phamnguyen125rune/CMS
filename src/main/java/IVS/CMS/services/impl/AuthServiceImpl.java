@@ -280,6 +280,7 @@ public class AuthServiceImpl implements AuthService {
     private ResLoginDTO finalizeLoginWithMfa(User user, HttpServletResponse response) {
         LoginMfaEvaluation eval = mfaService.evaluateLoginMfa(user);
         if (eval.decision() == LoginMfaDecision.VERIFY) {
+            mfaService.sendChallengeOtp(user);
             ResLoginDTO challenge = new ResLoginDTO();
             challenge.setMfaRequired(true);
             challenge.setMfaTicket(securityService.createMfaChallengeToken(user.getUserId(), user.getEmail(), "verify"));
