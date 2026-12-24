@@ -79,6 +79,8 @@ public class SecurityConfiguration {
                                                                                 "/api/v1/banners/public/**",
                                                                                 "/api/v1/home-settings",
                                                                                 "/api/v1/about/public",
+                                                                                "/api/v1/projects/public/**",
+                                                                                "/api/v1/project-categories/public/**",
                                                                                 "/api/v1/general-info",
                                                                                 "/api/v1/menus/**",
                                                                                 "/api/v1/collaborator",
