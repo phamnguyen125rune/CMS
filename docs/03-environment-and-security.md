@@ -15,20 +15,25 @@ Hệ thống tách biệt hoàn toàn cấu hình nhạy cảm khỏi mã nguồ
 | `SERVER_PORT` | Cổng HTTP lắng nghe | `8080` |
 | `DB_URL` | Chuỗi kết nối JDBC MySQL | `jdbc:mysql://localhost:3306/CMS` |
 | `DB_USERNAME` | Tài khoản truy cập Database | `root` |
-| `DB_PASSWORD` | Mật khẩu truy cập Database | `Z1xcvbnm@` |
+| `DB_PASSWORD` | Mật khẩu truy cập Database | `your_mysql_password_here` |
 | `JWT_SECRET` | Khóa bí mật Base64 mã hóa HS512 (512-bit) | *(Random Base64 Key)* |
-| `JWT_ACCESS_TOKEN_VALIDITY_SECONDS` | Thời gian sống Access Token (giây) | `8640000` (100 ngày) |
-| `JWT_REFRESH_TOKEN_VALIDITY_SECONDS` | Thời gian sống Refresh Token (giây) | `8640000` |
+| `JWT_ACCESS_TOKEN_VALIDITY_SECONDS` | Thời gian sống Access Token (giây) | `86400` (1 ngày; prod khuyến nghị 15–30 phút khi bật auto-refresh) |
+| `JWT_REFRESH_TOKEN_VALIDITY_SECONDS` | Thời gian sống Refresh Token (giây) | `604800` (7 ngày) |
+| `REFRESH_COOKIE_SECURE` | Bắt buộc cờ `Secure` trên cookie refresh token | `false` (dev), `true` (prod) |
+| `CORS_ALLOWED_ORIGINS` | Danh sách origin được phép gọi API | `http://localhost:3000` |
+| `OPENAPI_ENABLED` | Bật/tắt Swagger & `/v3/api-docs` | `true` (dev), `false` (prod) |
 | `MAIL_USERNAME` | Email gửi SMTP | *(Tùy chọn)* |
 | `MAIL_PASSWORD` | Mật khẩu ứng dụng SMTP | *(Tùy chọn)* |
-| `DEFAULT_ADMIN_EMAIL` | Email Admin khởi tạo mặc định | `admin@cms.local` |
-| `DEFAULT_ADMIN_PASSWORD` | Mật khẩu Admin khởi tạo mặc định | `Admin@123456` |
+| `DEFAULT_ADMIN_EMAIL` | Email Admin khởi tạo mẫu | `admin@example.com` |
+| `DEFAULT_ADMIN_PASSWORD` | Mật khẩu Admin khởi tạo mẫu | `change_me_before_run` |
 
 ---
 
 ## 🔐 2. Kiến Trúc Spring Security 6
 
-Ứng dụng hoạt động theo mô hình **Stateless Security** (không lưu Session phía Server):
+Ứng dụng xác thực API bằng **JWT Bearer Token** và dùng `SessionCreationPolicy.IF_REQUIRED` để hỗ trợ luồng OAuth2 Login (sau khi cấp one-time ticket, session tạm được xóa ngay).
+
+> Trên môi trường production, cấu hình trong `.env`: `OPENAPI_ENABLED=false`, `REFRESH_COOKIE_SECURE=true`, `JDBC_LOG_LEVEL=INFO`.
 
 ```mermaid
 sequenceDiagram
@@ -57,10 +62,10 @@ sequenceDiagram
    - `/` (Home page)
    - `/api/v1/auth/login` (Đăng nhập)
    - `/api/v1/auth/refresh` (Lấy token mới từ Refresh Token)
-   - `/v3/api-docs/**`, `/swagger-ui/**`, `/swagger-ui.html` (Tài liệu OpenAPI)
+   - `/v3/api-docs/**`, `/swagger-ui/**`, `/swagger-ui.html` (Tài liệu OpenAPI — chỉ mở khi `cms.openapi.enabled=true`)
    - `/uploads/**` (Các tập tin công khai)
 2. **Protected Endpoints**: Tất cả các đường dẫn API khác yêu cầu JWT Bearer Token hợp lệ.
-3. **Session Management**: Thiết lập `SessionCreationPolicy.STATELESS`.
+3. **Session Management**: Thiết lập `SessionCreationPolicy.IF_REQUIRED` (tạm thời cho OAuth2 callback, tự động invalidate ngay sau khi tạo one-time ticket).
 
 ---
 
@@ -84,8 +89,8 @@ Hệ thống triển khai phân quyền dựa trên Vai trò (Role) và Quyền 
 - **Users** ↔ **Roles** (Quan hệ N-1 hoặc N-N)
 - **Roles** ↔ **Permissions** (Quan hệ N-N)
 
-### `PermissionCacheService`:
-Để tối ưu hiệu năng và tránh truy vấn Database liên tục cho mỗi Request, `PermissionCacheService` lưu bộ nhớ Cache danh sách đường dẫn API (`api_path`) và phương thức (`method`) mà từng Role được phép truy cập.
+### `PermissionService`:
+Mỗi endpoint quản trị gắn `@PreAuthorize("@permissionService.hasPermission('<api>', '<action>')")`, kiểm tra trực tiếp bảng `users` → `role_permission` → `permissions` → `actions` → `apis` để đảm bảo thay đổi quyền có hiệu lực ngay lập tức.
 
 ---
 

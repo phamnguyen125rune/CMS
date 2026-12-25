@@ -25,15 +25,20 @@ public class AuditLogRepositoryImpl implements AuditLogRepository {
     public void save(AuditLog log) {
         String sql = """
                 INSERT INTO audit_logs (
-                    user_id, entity_type, entity_id, action,
+                    user_id, device_id, ip_address, user_agent,
+                    entity_type, entity_id, action,
                     old_value, new_value, created_at, status_code
                 ) VALUES (
-                    :userId, :entityType, :entityId, :action,
+                    :userId, :deviceId, :ipAddress, :userAgent,
+                    :entityType, :entityId, :action,
                     :oldValue, :newValue, :createdAt, :statusCode
                 )
                 """;
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("userId", log.getUserId())
+                .addValue("deviceId", log.getDeviceId())
+                .addValue("ipAddress", log.getIpAddress())
+                .addValue("userAgent", log.getUserAgent())
                 .addValue("entityType", log.getEntityType())
                 .addValue("entityId", log.getEntityId())
                 .addValue("action", log.getAction())
@@ -52,7 +57,7 @@ public class AuditLogRepositoryImpl implements AuditLogRepository {
         }
 
         if (filter.getKeyword() != null && !filter.getKeyword().trim().isEmpty()) {
-            condition.append(" AND (a.action LIKE :keyword OR a.entity_type LIKE :keyword) ");
+            condition.append(" AND (a.action LIKE :keyword OR a.entity_type LIKE :keyword OR a.device_id LIKE :keyword) ");
             params.addValue("keyword", "%" + filter.getKeyword().trim() + "%");
         }
 
@@ -67,6 +72,11 @@ public class AuditLogRepositoryImpl implements AuditLogRepository {
         } else if (filter.getUserId() != null) {
             condition.append(" AND a.user_id = :userId ");
             params.addValue("userId", filter.getUserId());
+        }
+
+        if (filter.getDeviceId() != null && !filter.getDeviceId().trim().isEmpty()) {
+            condition.append(" AND a.device_id = :deviceId ");
+            params.addValue("deviceId", filter.getDeviceId().trim());
         }
 
         if (filter.getEntityType() != null && !filter.getEntityType().trim().isEmpty()) {
@@ -124,7 +134,8 @@ public class AuditLogRepositoryImpl implements AuditLogRepository {
         String orderByClause = buildOrderByClause(filter);
 
         String sql = """
-                SELECT a.log_id, a.user_id, a.entity_type, a.entity_id, a.action,
+                SELECT a.log_id, a.user_id, a.device_id, a.ip_address, a.user_agent,
+                       a.entity_type, a.entity_id, a.action,
                        a.old_value, a.new_value, a.created_at, a.status_code
                 FROM audit_logs a
                 """
@@ -199,7 +210,8 @@ public class AuditLogRepositoryImpl implements AuditLogRepository {
         int safeLimit = Math.min(Math.max(1, limit), 5000);
 
         String sql = """
-                SELECT a.log_id, a.user_id, a.entity_type, a.entity_id, a.action,
+                SELECT a.log_id, a.user_id, a.device_id, a.ip_address, a.user_agent,
+                       a.entity_type, a.entity_id, a.action,
                        a.old_value, a.new_value, a.created_at, a.status_code
                 FROM audit_logs a
                 """

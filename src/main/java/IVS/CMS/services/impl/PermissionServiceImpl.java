@@ -2,10 +2,13 @@ package IVS.CMS.services.impl;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import IVS.CMS.audit.events.AuditLogEvent;
 import IVS.CMS.domain.Permission;
 import IVS.CMS.domain.Role;
 import IVS.CMS.repositories.PermissionRepository;
@@ -27,6 +30,7 @@ public class PermissionServiceImpl implements PermissionService {
     private final PermissionRepository permissionRepository;
 
     private final RoleRepository roleRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Override
     public List<ResApiActionDTO> getAllApiActions(){
@@ -55,6 +59,15 @@ public class PermissionServiceImpl implements PermissionService {
             permissionIds.add(permission.getPermissionId());
         }
         int rows = permissionRepository.updateRolePermission(role,permissionIds);
+        Long currentUserId = SecurityService.getCurrentUserId().orElse(null);
+        eventPublisher.publishEvent(new AuditLogEvent(
+                currentUserId,
+                "PERMISSION",
+                roleId,
+                "UPDATE_ROLE_PERMISSIONS",
+                Map.of("roleName", role.getRoleName(), "permissions", req.getPermissions()),
+                Map.of("permissionIds", permissionIds, "updatedRows", rows),
+                200));
 
         return PermissionMessage(rows);
     }
@@ -81,6 +94,15 @@ public class PermissionServiceImpl implements PermissionService {
             permissionIds.add(permission.getPermissionId());
         }
         int rows = permissionRepository.updateRolePermission(role,permissionIds);
+        Long currentUserId = SecurityService.getCurrentUserId().orElse(null);
+        eventPublisher.publishEvent(new AuditLogEvent(
+                currentUserId,
+                "PERMISSION",
+                roleId,
+                "UPDATE_ROLE_PERMISSIONS",
+                Map.of("roleName", role.getRoleName(), "permissions", req.getPermissions()),
+                Map.of("permissionIds", permissionIds, "updatedRows", rows),
+                200));
 
         return PermissionMessage(rows);
     }

@@ -27,6 +27,8 @@ public class ReqCreateFormDetailDTO {
     @Size(min = 20, message = "Nội dung phải có ít nhất 20 ký tự")
     private String message;
 
+    private String captchaToken;
+
     // Getters and Setters
     public String getFullName() { return fullName; }
     public void setFullName(String fullName) { this.fullName = fullName; }
@@ -45,4 +47,7 @@ public class ReqCreateFormDetailDTO {
 
     public String getMessage() { return message; }
     public void setMessage(String message) { this.message = message; }
+
+    public String getCaptchaToken() { return captchaToken; }
+    public void setCaptchaToken(String captchaToken) { this.captchaToken = captchaToken; }
 }
