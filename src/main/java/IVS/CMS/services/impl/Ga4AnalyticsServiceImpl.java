@@ -33,8 +33,11 @@ import com.google.api.gax.core.FixedCredentialsProvider;
 import com.google.auth.oauth2.GoogleCredentials;
 
 import IVS.CMS.domain.Post;
+import IVS.CMS.domain.constants.PostStatusEnum;
 import IVS.CMS.repositories.PostRepository;
 import IVS.CMS.services.Ga4AnalyticsService;
+import IVS.CMS.services.dto.request.ReqPostFilterDTO;
+import IVS.CMS.services.dto.response.ResPostListDTO;
 import IVS.CMS.services.error.BadRequestException;
 import IVS.CMS.services.error.ResourceNotFoundException;
 import lombok.AllArgsConstructor;
@@ -51,6 +54,7 @@ public class Ga4AnalyticsServiceImpl implements Ga4AnalyticsService {
 
     private final ResourceLoader resourceLoader;
     private final PostRepository postRepository;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
     private final Map<String, CacheEntry> cache = new ConcurrentHashMap<>();
     private volatile Instant lastRefreshAt = Instant.EPOCH;
@@ -64,15 +68,25 @@ public class Ga4AnalyticsServiceImpl implements Ga4AnalyticsService {
     @Override
     public Map<String, Object> getOverview(String range) {
         int days = parseDays(range, 7);
-        return executeCached("overview:" + days, "overview", client -> fetchOverview(client, days));
-    }
+        Map<String, Object> gaData = executeCached("overview:" + days, "overview",
+                client -> fetchOverview(client, days));
 
-    @Override
-    public List<Map<String, Object>> getTopPosts(String range, int limit) {
-        int days = parseDays(range, 30);
-        int safeLimit = Math.max(1, Math.min(limit, 50));
-        return executeCached("top-posts:" + days + ":" + safeLimit, "top-posts",
-                client -> fetchTopPosts(client, days, safeLimit));
+        Long totalEmployees = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM users WHERE deleted_at IS NULL", Long.class);
+        Long totalPosts = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM posts WHERE status != 'deleted'", Long.class);
+        Long pendingPosts = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM posts WHERE status = 'pending'", Long.class);
+        Long pendingComments = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM comments WHERE status = 'pending'", Long.class);
+
+        Map<String, Object> result = new LinkedHashMap<>(gaData);
+        result.put("systemStats", Map.of(
+                "totalEmployees", totalEmployees != null ? totalEmployees : 0L,
+                "totalPosts", totalPosts != null ? totalPosts : 0L,
+                "pendingPosts", pendingPosts != null ? pendingPosts : 0L,
+                "pendingComments", pendingComments != null ? pendingComments : 0L));
+        return result;
     }
 
     @Override
@@ -82,12 +96,6 @@ public class Ga4AnalyticsServiceImpl implements Ga4AnalyticsService {
         int days = parseDays(range, 30);
         return executeCached("post:" + postId + ":" + days, "post analytics",
                 client -> fetchPostAnalytics(client, post, days));
-    }
-
-    @Override
-    public Map<String, Object> getBreakdowns(String range) {
-        int days = parseDays(range, 30);
-        return executeCached("breakdowns:" + days, "breakdowns", client -> fetchBreakdowns(client, days));
     }
 
     @Override
@@ -118,54 +126,128 @@ public class Ga4AnalyticsServiceImpl implements Ga4AnalyticsService {
                 pageViews = parseLong(row.getMetricValues(1).getValue());
             }
 
-            RunRealtimeReportResponse perMinResp = client.runRealtimeReport(RunRealtimeReportRequest.newBuilder()
-                    .setProperty(propertyName())
-                    .addDimensions(Dimension.newBuilder().setName("minutesAgo"))
-                    .addMetrics(Metric.newBuilder().setName("activeUsers"))
-                    .build());
-
-            Map<Integer, Long> minMap = new LinkedHashMap<>();
-            for (int m = 29; m >= 0; m--) {
-                minMap.put(m, 0L);
-            }
-            for (Row row : perMinResp.getRowsList()) {
-                int m = (int) parseLong(row.getDimensionValues(0).getValue());
-                if (minMap.containsKey(m)) {
-                    minMap.put(m, parseLong(row.getMetricValues(0).getValue()));
-                }
-            }
-            List<Map<String, Object>> perMinute = new ArrayList<>();
-            for (Map.Entry<Integer, Long> entry : minMap.entrySet()) {
-                perMinute.add(Map.of("minutesAgo", entry.getKey(), "activeUsers", entry.getValue()));
-            }
-
-            RunRealtimeReportResponse pagesResp = client.runRealtimeReport(RunRealtimeReportRequest.newBuilder()
-                    .setProperty(propertyName())
-                    .addDimensions(Dimension.newBuilder().setName("unifiedScreenName"))
-                    .addMetrics(Metric.newBuilder().setName("activeUsers"))
-                    .addMetrics(Metric.newBuilder().setName("screenPageViews"))
-                    .setLimit(20)
-                    .build());
-
-            List<Map<String, Object>> pages = new ArrayList<>();
-            for (Row row : pagesResp.getRowsList()) {
-                pages.add(Map.of(
-                        "pagePath", row.getDimensionValues(0).getValue(),
-                        "activeUsers", parseLong(row.getMetricValues(0).getValue()),
-                        "pageViews", parseLong(row.getMetricValues(1).getValue())));
-            }
-
             return Map.of(
                     "activeUsers", activeUsers,
-                    "pageViews", pageViews,
-                    "perMinute", perMinute,
-                    "pages", pages);
+                    "pageViews", pageViews);
         } catch (BadRequestException e) {
             throw e;
         } catch (Exception e) {
             log.error("GA4 realtime error: {}", e.getMessage(), e);
             throw new BadRequestException("Lỗi gọi GA4 realtime: " + e.getMessage());
         }
+    }
+
+    @Override
+    public Map<String, Object> getPostAnalyticsReport(
+            int page,
+            int size,
+            String keyword,
+            Long categoryId,
+            Long authorId,
+            String fromDate,
+            String toDate,
+            String sortBy,
+            String sortDirection) {
+        String start = (fromDate != null && !fromDate.isBlank()) ? fromDate.trim() : "30daysAgo";
+        String end = (toDate != null && !toDate.isBlank()) ? toDate.trim() : "today";
+        String cacheKey = "post-report:" + start + ":" + end;
+
+        Map<String, Map<String, Object>> gaBySlug = executeCached(cacheKey, "post-report", client -> {
+            RunReportResponse response = client.runReport(RunReportRequest.newBuilder()
+                    .setProperty(propertyName())
+                    .addDateRanges(DateRange.newBuilder().setStartDate(start).setEndDate(end))
+                    .addDimensions(Dimension.newBuilder().setName("pagePath"))
+                    .addMetrics(Metric.newBuilder().setName("screenPageViews"))
+                    .addMetrics(Metric.newBuilder().setName("totalUsers"))
+                    .addMetrics(Metric.newBuilder().setName("sessions"))
+                    .addMetrics(Metric.newBuilder().setName("userEngagementDuration"))
+                    .addMetrics(Metric.newBuilder().setName("engagementRate"))
+                    .setDimensionFilter(pathFilter(Filter.StringFilter.MatchType.CONTAINS, "/bai-viet/"))
+                    .setLimit(1000)
+                    .build());
+
+            Map<String, Map<String, Object>> map = new LinkedHashMap<>();
+            for (Row row : response.getRowsList()) {
+                String slug = extractSlugFromPath(row.getDimensionValues(0).getValue());
+                if (slug == null || slug.isBlank()) continue;
+                long views = parseLong(row.getMetricValues(0).getValue());
+                long users = parseLong(row.getMetricValues(1).getValue());
+                long sessions = parseLong(row.getMetricValues(2).getValue());
+                double engDuration = parseDouble(row.getMetricValues(3).getValue());
+                double engRate = parseDouble(row.getMetricValues(4).getValue());
+                long avgEngTime = users > 0 ? Math.round(engDuration / users) : 0L;
+
+                map.put(slug, Map.of(
+                        "pageViews", views,
+                        "totalUsers", users,
+                        "sessions", sessions,
+                        "averageEngagementTime", avgEngTime,
+                        "engagementRate", Math.round(engRate * 1000.0) / 10.0));
+            }
+            return map;
+        });
+
+        ReqPostFilterDTO filter = new ReqPostFilterDTO();
+        filter.setStatus(PostStatusEnum.PUBLISHED.name());
+        filter.setKeyword(keyword);
+        filter.setCategoryId(categoryId);
+        filter.setAuthorId(authorId);
+        List<ResPostListDTO> posts = postRepository.findAll(filter, 500, 0);
+
+        Map<Long, Long> commentCounts = new LinkedHashMap<>();
+        jdbcTemplate.query(
+                "SELECT post_id, COUNT(*) AS cnt FROM comments WHERE status = 'approved' GROUP BY post_id",
+                rs -> {
+                    commentCounts.put(rs.getLong("post_id"), rs.getLong("cnt"));
+                });
+
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (ResPostListDTO p : posts) {
+            Map<String, Object> ga = gaBySlug.getOrDefault(p.getSlug(), Map.of());
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("postId", p.getId());
+            row.put("title", p.getTitle());
+            row.put("slug", p.getSlug());
+            row.put("publishedAt", p.getPublishedAt() != null ? p.getPublishedAt().toString() : null);
+            row.put("commentCount", commentCounts.getOrDefault(p.getId(), 0L));
+            row.put("pageViews", ((Number) ga.getOrDefault("pageViews", 0L)).longValue());
+            row.put("totalUsers", ((Number) ga.getOrDefault("totalUsers", 0L)).longValue());
+            row.put("sessions", ((Number) ga.getOrDefault("sessions", 0L)).longValue());
+            row.put("averageEngagementTime", ((Number) ga.getOrDefault("averageEngagementTime", 0L)).longValue());
+            row.put("engagementRate", ((Number) ga.getOrDefault("engagementRate", 0.0)).doubleValue());
+            rows.add(row);
+        }
+
+        String sortField = (sortBy != null && !sortBy.isBlank()) ? sortBy : "pageViews";
+        boolean asc = "ASC".equalsIgnoreCase(sortDirection);
+        rows.sort((a, b) -> {
+            Object va = a.get(sortField);
+            Object vb = b.get(sortField);
+            int cmp = 0;
+            if (va instanceof Number na && vb instanceof Number nb) {
+                cmp = Double.compare(na.doubleValue(), nb.doubleValue());
+            } else {
+                cmp = String.valueOf(va).compareTo(String.valueOf(vb));
+            }
+            return asc ? cmp : -cmp;
+        });
+
+        int safePage = Math.max(1, page);
+        int safeSize = Math.max(1, Math.min(size, 100));
+        int totalElements = rows.size();
+        int totalPages = (int) Math.ceil((double) totalElements / safeSize);
+        int fromIdx = (safePage - 1) * safeSize;
+        List<Map<String, Object>> pageItems = fromIdx >= totalElements
+                ? List.of()
+                : rows.subList(fromIdx, Math.min(fromIdx + safeSize, totalElements));
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("items", pageItems);
+        result.put("totalElements", totalElements);
+        result.put("totalPages", totalPages);
+        result.put("page", safePage);
+        result.put("size", safeSize);
+        return result;
     }
 
     private Map<String, Object> fetchOverview(BetaAnalyticsDataClient client, int days) {
@@ -227,42 +309,14 @@ public class Ga4AnalyticsServiceImpl implements Ga4AnalyticsService {
         kpis.put("pageViews", kpiItem(curViews, prevViews));
         kpis.put("avgSessionDurationSec", kpiItem(avgDuration, prevAvgDur));
 
-        return Map.of("range", days + "d", "kpis", kpis, "series", series);
-    }
-
-    private List<Map<String, Object>> fetchTopPosts(BetaAnalyticsDataClient client, int days, int limit) {
-        RunReportResponse response = client.runReport(RunReportRequest.newBuilder()
-                .setProperty(propertyName())
-                .addDateRanges(DateRange.newBuilder().setStartDate(days + "daysAgo").setEndDate("today"))
-                .addDimensions(Dimension.newBuilder().setName("pagePath"))
-                .addMetrics(Metric.newBuilder().setName("screenPageViews"))
-                .addMetrics(Metric.newBuilder().setName("activeUsers"))
-                .setDimensionFilter(pathFilter(Filter.StringFilter.MatchType.CONTAINS, "/bai-viet/"))
-                .setLimit(limit * 2L)
-                .build());
-
-        List<Map<String, Object>> items = new ArrayList<>();
-        for (Row row : response.getRowsList()) {
-            String pagePath = row.getDimensionValues(0).getValue();
-            String slug = extractSlugFromPath(pagePath);
-            Optional<Post> postOpt = slug != null && !slug.isBlank() ? postRepository.findBySlug(slug)
-                    : Optional.empty();
-            if (postOpt.isEmpty())
-                continue;
-
-            Post post = postOpt.get();
-            Map<String, Object> item = new LinkedHashMap<>();
-            item.put("postId", post.getPostId());
-            item.put("title", post.getTitle());
-            item.put("slug", post.getSlug());
-            item.put("pagePath", pagePath);
-            item.put("gaPageViews", parseLong(row.getMetricValues(0).getValue()));
-            item.put("gaActiveUsers", parseLong(row.getMetricValues(1).getValue()));
-            items.add(item);
-            if (items.size() >= limit)
-                break;
-        }
-        return items;
+        Map<String, Object> breakdowns = fetchBreakdowns(client, days);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("range", days + "d");
+        result.put("kpis", kpis);
+        result.put("series", series);
+        result.put("channels", breakdowns.get("channels"));
+        result.put("devices", breakdowns.get("devices"));
+        return result;
     }
 
     private Map<String, Object> fetchPostAnalytics(BetaAnalyticsDataClient client, Post post, int days) {
@@ -275,6 +329,8 @@ public class Ga4AnalyticsServiceImpl implements Ga4AnalyticsService {
                         .addDimensions(Dimension.newBuilder().setName("date"))
                         .addMetrics(Metric.newBuilder().setName("screenPageViews"))
                         .addMetrics(Metric.newBuilder().setName("activeUsers"))
+                        .addMetrics(Metric.newBuilder().setName("sessions"))
+                        .addMetrics(Metric.newBuilder().setName("userEngagementDuration"))
                         .setDimensionFilter(slugFilter)
                         .addOrderBys(OrderBy.newBuilder()
                                 .setDimension(OrderBy.DimensionOrderBy.newBuilder().setDimensionName("date"))))
@@ -285,18 +341,25 @@ public class Ga4AnalyticsServiceImpl implements Ga4AnalyticsService {
                         .setDimensionFilter(slugFilter))
                 .build());
 
-        long totalViews = 0, totalUsers = 0;
+        long totalViews = 0, totalUsers = 0, totalSessions = 0;
+        double totalEngagementDuration = 0;
         List<Map<String, Object>> series = new ArrayList<>();
         for (Row row : batch.getReports(0).getRowsList()) {
             long views = parseLong(row.getMetricValues(0).getValue());
             long users = parseLong(row.getMetricValues(1).getValue());
+            long sessions = parseLong(row.getMetricValues(2).getValue());
+            double engDur = parseDouble(row.getMetricValues(3).getValue());
             totalViews += views;
             totalUsers += users;
+            totalSessions += sessions;
+            totalEngagementDuration += engDur;
             series.add(Map.of(
                     "date", formatGaDate(row.getDimensionValues(0).getValue()),
                     "pageViews", views,
                     "activeUsers", users));
         }
+
+        long avgEngagementTime = totalUsers > 0 ? Math.round(totalEngagementDuration / totalUsers) : 0L;
 
         List<Map<String, Object>> channels = new ArrayList<>();
         for (Row row : batch.getReports(1).getRowsList()) {
@@ -308,7 +371,11 @@ public class Ga4AnalyticsServiceImpl implements Ga4AnalyticsService {
         return Map.of(
                 "postId", post.getPostId(),
                 "slug", post.getSlug(),
-                "gaTotals", Map.of("pageViews", totalViews, "activeUsers", totalUsers),
+                "gaTotals", Map.of(
+                        "pageViews", totalViews,
+                        "activeUsers", totalUsers,
+                        "sessions", totalSessions,
+                        "averageEngagementTime", avgEngagementTime),
                 "series", series,
                 "channels", channels);
     }
