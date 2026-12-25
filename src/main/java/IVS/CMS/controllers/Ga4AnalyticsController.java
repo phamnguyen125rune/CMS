@@ -1,6 +1,5 @@
 package IVS.CMS.controllers;
 
-import java.util.List;
 import java.util.Map;
 
 import org.springframework.http.ResponseEntity;
@@ -29,27 +28,12 @@ public class Ga4AnalyticsController {
         return ResponseEntity.ok(ga4AnalyticsService.getOverview(range));
     }
 
-    @GetMapping("/top-posts")
-    @PreAuthorize("@permissionService.hasPermission('analytics', 'VIEW')")
-    public ResponseEntity<List<Map<String, Object>>> getTopPosts(
-            @RequestParam(value = "range", defaultValue = "30d") String range,
-            @RequestParam(value = "limit", defaultValue = "10") int limit) {
-        return ResponseEntity.ok(ga4AnalyticsService.getTopPosts(range, limit));
-    }
-
     @GetMapping("/posts/{postId}")
     @PreAuthorize("@permissionService.hasPermission('analytics', 'VIEW')")
     public ResponseEntity<Map<String, Object>> getPostAnalytics(
             @PathVariable("postId") long postId,
             @RequestParam(value = "range", defaultValue = "30d") String range) {
         return ResponseEntity.ok(ga4AnalyticsService.getPostAnalytics(postId, range));
-    }
-
-    @GetMapping("/breakdowns")
-    @PreAuthorize("@permissionService.hasPermission('analytics', 'VIEW')")
-    public ResponseEntity<Map<String, Object>> getBreakdowns(
-            @RequestParam(value = "range", defaultValue = "30d") String range) {
-        return ResponseEntity.ok(ga4AnalyticsService.getBreakdowns(range));
     }
 
     @PostMapping("/refresh")
@@ -62,5 +46,21 @@ public class Ga4AnalyticsController {
     @PreAuthorize("@permissionService.hasPermission('analytics', 'VIEW')")
     public ResponseEntity<Map<String, Object>> getRealtime() {
         return ResponseEntity.ok(ga4AnalyticsService.getRealtime());
+    }
+
+    @GetMapping("/posts")
+    @PreAuthorize("@permissionService.hasPermission('analytics', 'VIEW')")
+    public ResponseEntity<Map<String, Object>> getPostAnalyticsReport(
+            @RequestParam(value = "page", defaultValue = "1") int page,
+            @RequestParam(value = "size", defaultValue = "10") int size,
+            @RequestParam(value = "keyword", required = false) String keyword,
+            @RequestParam(value = "categoryId", required = false) Long categoryId,
+            @RequestParam(value = "authorId", required = false) Long authorId,
+            @RequestParam(value = "fromDate", required = false) String fromDate,
+            @RequestParam(value = "toDate", required = false) String toDate,
+            @RequestParam(value = "sortBy", defaultValue = "pageViews") String sortBy,
+            @RequestParam(value = "sortDirection", defaultValue = "DESC") String sortDirection) {
+        return ResponseEntity.ok(ga4AnalyticsService.getPostAnalyticsReport(
+                page, size, keyword, categoryId, authorId, fromDate, toDate, sortBy, sortDirection));
     }
 }
