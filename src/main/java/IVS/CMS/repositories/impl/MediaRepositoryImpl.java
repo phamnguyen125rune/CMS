@@ -161,10 +161,18 @@ public class MediaRepositoryImpl implements MediaRepository {
     }
 
     @Override
-    public List<Media> searchAndFilter(
-            String keyword,
-            String fileType) {
+    public List<Media> searchAndFilter(String keyword, String fileType) {
 
+        return searchAndFilter(keyword, fileType, 1, Integer.MAX_VALUE);
+    }
+
+    @Override
+    public List<Media> searchAndFilter(String keyword, String fileType,int page, int size) {
+
+        int safePage = Math.max(page, 1);
+        int safeSize = Math.max(size, 1);
+        int offset = (safePage - 1) * safeSize;
+        
         StringBuilder sql = new StringBuilder("""
                 SELECT *
                 FROM media
@@ -191,10 +199,45 @@ public class MediaRepositoryImpl implements MediaRepository {
         appendFileTypeCondition(sql, fileType);
 
         sql.append("""
-                ORDER BY uploaded_at DESC
-                                """);
+            ORDER BY uploaded_at DESC, media_id DESC
+            LIMIT :size OFFSET :offset """);
+
+        params.addValue("size", safeSize);
+        params.addValue("offset", offset);
 
         return jdbcTemplate.query(sql.toString(), params, mapperDb);
+    }
+
+    public long countSearchAndFilter(String keyword, String fileType) {
+
+        StringBuilder sql = new StringBuilder("""
+                SELECT COUNT(*)
+                FROM media
+                WHERE 1 = 1
+                """);
+    
+        MapSqlParameterSource params = new MapSqlParameterSource();
+    
+        if (keyword != null && !keyword.trim().isEmpty()) {
+    
+            sql.append("""
+                    AND (
+                        LOWER(file_name) LIKE LOWER(:keyword)
+                        OR LOWER(upload_file) LIKE LOWER(:keyword)
+                        OR LOWER(uploaded_by) LIKE LOWER(:keyword)
+                        OR DATE_FORMAT(uploaded_at, '%d/%m/%Y') LIKE :keyword
+                        OR DATE_FORMAT(uploaded_at, '%Y-%m-%d') LIKE :keyword
+                    )
+                    """);
+    
+            params.addValue("keyword", "%" + keyword.trim() + "%");
+        }
+    
+        appendFileTypeCondition(sql, fileType);
+    
+        Long total = jdbcTemplate.queryForObject(sql.toString(), params, Long.class);
+    
+        return total != null ? total : 0L;
     }
 
     @Override
