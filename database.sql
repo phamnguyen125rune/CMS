@@ -409,6 +409,52 @@ CREATE TABLE IF NOT EXISTS banners (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================
+-- 24. PROJECT CATEGORIES
+-- ============================================================
+CREATE TABLE IF NOT EXISTS project_categories (
+    category_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    category_name VARCHAR(100) NOT NULL,
+    slug VARCHAR(150) NOT NULL UNIQUE,
+    description VARCHAR(500),
+    display_order INT NOT NULL DEFAULT 1,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at DATETIME(6),
+    created_by BIGINT UNSIGNED,
+    updated_at DATETIME(6),
+    updated_by BIGINT UNSIGNED,
+    INDEX idx_project_categories_active_order (is_active, display_order)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- 25. PROJECTS
+-- ============================================================
+CREATE TABLE IF NOT EXISTS projects (
+    project_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    title VARCHAR(200) NOT NULL,
+    slug VARCHAR(255) NOT NULL UNIQUE,
+    client_name VARCHAR(200),
+    category_id BIGINT UNSIGNED NULL,
+    category VARCHAR(100) NOT NULL,
+    year VARCHAR(20),
+    hero_image_url VARCHAR(1000),
+    summary TEXT,
+    content_json LONGTEXT,
+    is_featured BOOLEAN NOT NULL DEFAULT FALSE,
+    display_order INT NOT NULL DEFAULT 0,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at DATETIME(6),
+    created_by BIGINT UNSIGNED,
+    updated_at DATETIME(6),
+    updated_by BIGINT UNSIGNED,
+    INDEX idx_projects_active_featured_order (is_active, is_featured, display_order),
+    INDEX idx_projects_active_category_order (is_active, category, display_order),
+    INDEX idx_projects_category_id (category_id),
+    CONSTRAINT fk_projects_category
+        FOREIGN KEY (category_id) REFERENCES project_categories(category_id)
+        ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
 -- SEED DATA: ROLES, ACTIONS, APIS, PERMISSIONS
 -- ============================================================
 SET @OLD_SQL_MODE = @@SESSION.sql_mode;
@@ -443,7 +489,8 @@ VALUES
     ('form', 'Màn hình Quản lý Biểu mẫu'),
     ('banner', 'Màn hình Quản lý Banner'),
     ('post-review', 'Màn hình Quản lý Kiểm duyệt'),
-    ('partner', 'Màn hình Quản lý Đối tác');
+    ('partner', 'Màn hình Quản lý Đối tác'),
+    ('project', 'Màn hình Quản lý Dự án');
 
 INSERT IGNORE INTO permissions (action_id, api_id)
 VALUES
@@ -457,7 +504,8 @@ VALUES
     (1, 13), (2, 13), (3, 13), (4, 13),
     (1, 14), (2, 14), (3, 14), (4, 14),
     (1, 15), (2, 15), (3, 15), (4, 15),
-    (1, 16), (2, 16), (3, 16), (4, 16);
+    (1, 16), (2, 16), (3, 16), (4, 16),
+    (1, 17), (2, 17), (3, 17), (4, 17);
 
 INSERT IGNORE INTO role_permission (role_id, permission_id)
 SELECT r.role_id, p.permission_id
@@ -606,3 +654,113 @@ SELECT 1, p.permission_id
 FROM permissions p
 JOIN apis a ON p.api_id = a.api_id
 WHERE a.api_link = 'analytics' AND p.action_id = 1;
+
+-- ============================================================
+-- LEGAL PAGES
+-- ============================================================
+CREATE TABLE IF NOT EXISTS privacy_policy_page (
+    privacy_policy_id INTEGER UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    content_json JSON NOT NULL,
+    created_at DATETIME(6),
+    created_by INTEGER UNSIGNED,
+    updated_at DATETIME(6),
+    updated_by INTEGER UNSIGNED
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS terms_of_use_page (
+    terms_of_use_id INTEGER UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    content_json JSON NOT NULL,
+    created_at DATETIME(6),
+    created_by INTEGER UNSIGNED,
+    updated_at DATETIME(6),
+    updated_by INTEGER UNSIGNED
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT INTO apis (api_link, api_description)
+SELECT 'privacy-policy', 'Màn hình Quản lý Chính sách bảo mật'
+WHERE NOT EXISTS (SELECT 1 FROM apis WHERE api_link = 'privacy-policy');
+
+INSERT INTO apis (api_link, api_description)
+SELECT 'terms-of-use', 'Màn hình Quản lý Điều khoản sử dụng'
+WHERE NOT EXISTS (SELECT 1 FROM apis WHERE api_link = 'terms-of-use');
+
+INSERT IGNORE INTO permissions (action_id, api_id)
+SELECT a.action_id, api.api_id
+FROM actions a
+CROSS JOIN apis api
+WHERE api.api_link IN ('privacy-policy', 'terms-of-use')
+  AND a.action_name IN ('VIEW', 'CREATE', 'UPDATE', 'DELETE');
+
+INSERT IGNORE INTO role_permission (role_id, permission_id)
+SELECT r.role_id, p.permission_id
+FROM roles r
+JOIN permissions p ON p.permission_id IS NOT NULL
+JOIN apis api ON api.api_id = p.api_id
+JOIN actions a ON a.action_id = p.action_id
+WHERE r.role_name = 'Admin'
+  AND api.api_link IN ('privacy-policy', 'terms-of-use')
+  AND a.action_name IN ('VIEW', 'CREATE', 'UPDATE', 'DELETE');
+
+INSERT INTO privacy_policy_page (content_json, created_at, created_by)
+SELECT JSON_OBJECT(
+    'kind', 'privacy',
+    'hero', JSON_OBJECT(
+        'eyebrow', 'Quyền riêng tư của bạn',
+        'title', 'Chính sách bảo mật',
+        'description', 'CMS cam kết tôn trọng quyền riêng tư và bảo vệ thông tin của bạn trong quá trình truy cập website và sử dụng dịch vụ.',
+        'lastUpdated', '16/12/2026'
+    ),
+    'content', JSON_OBJECT('eyebrow', 'Nội dung chính sách', 'title', 'Các điều khoản bảo mật'),
+    'valuesSettings', JSON_OBJECT(
+        'badge', 'Cam kết bảo mật',
+        'title', 'Cam kết bảo vệ quyền riêng tư',
+        'description', 'CMS tôn trọng quyền riêng tư và bảo vệ thông tin của bạn trong quá trình sử dụng dịch vụ.',
+        'bgStyle', 'background',
+        'columns', 3,
+        'displayOrder', -1,
+        'isActive', TRUE
+    ),
+    'values', JSON_ARRAY(
+        JSON_OBJECT('id', 'transparency', 'icon', 'Database', 'iconColor', '#2563EB', 'title', 'Minh bạch dữ liệu', 'description', 'Thông tin được thu thập và sử dụng theo các mục đích được nêu trong chính sách.', 'displayOrder', 0, 'isActive', TRUE),
+        JSON_OBJECT('id', 'protection', 'icon', 'LockKeyhole', 'iconColor', '#16A34A', 'title', 'Bảo vệ thông tin', 'description', 'Áp dụng biện pháp phù hợp để hạn chế truy cập và sử dụng dữ liệu trái phép.', 'displayOrder', 1, 'isActive', TRUE),
+        JSON_OBJECT('id', 'privacy', 'icon', 'UserCheck', 'iconColor', '#7C3AED', 'title', 'Tôn trọng quyền riêng tư', 'description', 'Tiếp nhận yêu cầu của người dùng liên quan đến thông tin cá nhân.', 'displayOrder', 2, 'isActive', TRUE)
+    ),
+    'sections', JSON_ARRAY(
+        JSON_OBJECT('id', 'scope', 'title', '1. Giới thiệu', 'summary', 'Phạm vi áp dụng của Chính sách bảo mật.', 'content', JSON_ARRAY('CMS tôn trọng quyền riêng tư và cam kết bảo vệ thông tin cá nhân của khách hàng, đối tác và người truy cập website.'), 'displayOrder', 0, 'isActive', TRUE)
+    ),
+    'footer', JSON_OBJECT('title', 'Bạn có câu hỏi về quyền riêng tư?', 'description', 'Hãy liên hệ với CMS để gửi câu hỏi hoặc yêu cầu liên quan đến thông tin cá nhân của bạn.', 'email', 'privacy@your-domain.com'),
+    'seo', JSON_OBJECT('title', 'Chính sách bảo mật | CMS', 'description', 'Chính sách bảo mật và quyền riêng tư của CMS.', 'keywords', 'chính sách bảo mật, quyền riêng tư, CMS', 'ogImageUrl', '')
+), CURRENT_TIMESTAMP(6), 1
+WHERE NOT EXISTS (SELECT 1 FROM privacy_policy_page);
+
+INSERT INTO terms_of_use_page (content_json, created_at, created_by)
+SELECT JSON_OBJECT(
+    'kind', 'terms',
+    'hero', JSON_OBJECT(
+        'eyebrow', 'Quy định sử dụng',
+        'title', 'Điều khoản sử dụng',
+        'description', 'Vui lòng đọc kỹ các điều khoản dưới đây trước khi truy cập website và sử dụng dịch vụ của CMS.',
+        'lastUpdated', '21/12/2026'
+    ),
+    'content', JSON_OBJECT('eyebrow', 'Nội dung điều khoản', 'title', 'Các quy định chung'),
+    'valuesSettings', JSON_OBJECT(
+        'badge', 'Nguyên tắc sử dụng',
+        'title', 'Sử dụng dịch vụ minh bạch và an toàn',
+        'description', 'Các nguyên tắc cốt lõi khi bạn tương tác với website và dịch vụ CMS.',
+        'bgStyle', 'background',
+        'columns', 3,
+        'displayOrder', -1,
+        'isActive', TRUE
+    ),
+    'values', JSON_ARRAY(
+        JSON_OBJECT('id', 'transparent-use', 'icon', 'Scale', 'iconColor', '#2563EB', 'title', 'Sử dụng minh bạch', 'description', 'Quy định rõ ràng về quyền lợi, trách nhiệm của người dùng và CMS.', 'displayOrder', 0, 'isActive', TRUE),
+        JSON_OBJECT('id', 'intellectual-property', 'icon', 'Copyright', 'iconColor', '#7C3AED', 'title', 'Sở hữu trí tuệ', 'description', 'Tôn trọng và bảo vệ bản quyền nội dung, thương hiệu và tài nguyên số.', 'displayOrder', 1, 'isActive', TRUE),
+        JSON_OBJECT('id', 'system-safety', 'icon', 'AlertCircle', 'iconColor', '#16A34A', 'title', 'An toàn hệ thống', 'description', 'Đảm bảo môi trường truy cập lành mạnh, tuân thủ quy định pháp luật.', 'displayOrder', 2, 'isActive', TRUE)
+    ),
+    'sections', JSON_ARRAY(
+        JSON_OBJECT('id', 'acceptance', 'title', '1. Chấp nhận điều khoản', 'summary', 'Phạm vi áp dụng và sự đồng thuận khi truy cập dịch vụ.', 'content', JSON_ARRAY('Khi truy cập website hoặc sử dụng bất kỳ sản phẩm, dịch vụ nào của CMS, bạn xác nhận rằng mình đã đọc, hiểu và đồng ý bị ràng buộc bởi các Điều khoản sử dụng này.'), 'displayOrder', 0, 'isActive', TRUE)
+    ),
+    'footer', JSON_OBJECT('title', 'Bạn có câu hỏi về điều khoản sử dụng?', 'description', 'Hãy liên hệ với CMS để được giải đáp chi tiết về các quy định và quyền lợi khi sử dụng dịch vụ.', 'email', 'support@your-domain.com'),
+    'seo', JSON_OBJECT('title', 'Điều khoản sử dụng | CMS', 'description', 'Các điều khoản sử dụng website và dịch vụ của CMS.', 'keywords', 'điều khoản sử dụng, điều khoản dịch vụ, CMS', 'ogImageUrl', '')
+), CURRENT_TIMESTAMP(6), 1
+WHERE NOT EXISTS (SELECT 1 FROM terms_of_use_page);

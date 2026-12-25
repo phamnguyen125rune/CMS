@@ -1,6 +1,5 @@
 package IVS.CMS.domain;
 
-import jakarta.persistence.Column;
 import lombok.Getter;
 import lombok.Setter;
 import java.time.LocalDateTime;
@@ -24,9 +23,7 @@ public class GeneralInfo {
     private String zaloLink;
     private String workingHours;
     private String mapEmbedUrl;
-    @Column(name = "footer_name")
     private String footerName;
-    @Column(name = "footer_links")
     private String footerLinks;
     // Header customization
     private Boolean showTopbar;

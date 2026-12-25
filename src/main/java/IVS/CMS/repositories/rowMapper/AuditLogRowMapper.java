@@ -29,6 +29,10 @@ public class AuditLogRowMapper implements RowMapper<ResAuditLogDTO> {
             dto.setUserId(((Number) userIdObj).longValue());
         }
 
+        dto.setDeviceId(rs.getString("device_id"));
+        dto.setIpAddress(rs.getString("ip_address"));
+        dto.setUserAgent(rs.getString("user_agent"));
+
         dto.setEntityType(rs.getString("entity_type"));
 
         Object entityIdObj = rs.getObject("entity_id");

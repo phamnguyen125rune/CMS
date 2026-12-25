@@ -26,7 +26,9 @@ import IVS.CMS.services.dto.response.ResOtpVerifyDTO;
 import IVS.CMS.services.dto.response.ResUserCreateDTO;
 import IVS.CMS.repositories.UserRepository;
 import IVS.CMS.services.AuthOtpService;
+import IVS.CMS.services.SecuritySettingsService;
 import IVS.CMS.services.UserService;
+import IVS.CMS.services.dto.security.SecuritySettingsDTO.OtpSettings;
 import IVS.CMS.services.error.BadRequestException;
 import lombok.Data;
 
@@ -35,6 +37,7 @@ public class AuthOtpServiceImpl implements AuthOtpService {
     private static final Logger log = LoggerFactory.getLogger(AuthOtpServiceImpl.class);
     private static final String PURPOSE_REGISTER = "REGISTER";
     private static final String PURPOSE_RESET_PASSWORD = "RESET_PASSWORD";
+    private static final String PURPOSE_MFA_LOGIN = "MFA_LOGIN";
 
     private final ConcurrentMap<String, PendingOtp> otpStore = new ConcurrentHashMap<>();
     private final SecureRandom secureRandom = new SecureRandom();
@@ -42,6 +45,7 @@ public class AuthOtpServiceImpl implements AuthOtpService {
     private final UserRepository userRepository;
     private final UserService userService;
     private final OtpConfig otpConfig;
+    private final SecuritySettingsService securitySettingsService;
 
     @Value("${spring.mail.username:}")
     private String mailUsername;
@@ -53,11 +57,13 @@ public class AuthOtpServiceImpl implements AuthOtpService {
             JavaMailSender mailSender,
             UserRepository userRepository,
             UserService userService,
-            OtpConfig otpConfig) {
+            OtpConfig otpConfig,
+            SecuritySettingsService securitySettingsService) {
         this.mailSender = mailSender;
         this.userRepository = userRepository;
         this.userService = userService;
         this.otpConfig = otpConfig;
+        this.securitySettingsService = securitySettingsService;
     }
 
     @Override
@@ -119,8 +125,9 @@ public class AuthOtpServiceImpl implements AuthOtpService {
         String normalizedEmail = normalizeEmail(email);
         PendingOtp pendingOtp = requireValidOtp(normalizedEmail, PURPOSE_RESET_PASSWORD, otp);
         String resetToken = UUID.randomUUID().toString();
+        OtpSettings otpSettings = securitySettingsService.getOtpSettings();
         pendingOtp.setResetToken(resetToken);
-        pendingOtp.setResetTokenExpiresAt(Instant.now().plusSeconds(otpConfig.getResetTokenValidityInMinutes() * 60));
+        pendingOtp.setResetTokenExpiresAt(Instant.now().plusSeconds(otpSettings.getResetTokenValidityMinutes() * 60L));
         return new ResOtpVerifyDTO(normalizedEmail, resetToken);
     }
 
@@ -148,6 +155,37 @@ public class AuthOtpServiceImpl implements AuthOtpService {
         this.otpStore.remove(storeKey(normalizedEmail, PURPOSE_RESET_PASSWORD));
     }
 
+    @Override
+    public boolean isMailConfigured() {
+        return !isBlank(mailUsername) && !isBlank(normalizeAppPassword(mailPassword));
+    }
+
+    @Override
+    public void sendMfaEmailOtp(String email) {
+        String normalizedEmail = normalizeEmail(email);
+        PendingOtp pendingOtp = createPendingOtp(normalizedEmail, PURPOSE_MFA_LOGIN);
+        if (!pendingOtp.isSent()) {
+            sendOtpEmail(
+                    normalizedEmail,
+                    pendingOtp.getCode(),
+                    "Mã xác thực đăng nhập 2 lớp (CMS)",
+                    "Mã xác thực 2 lớp của bạn là: " + pendingOtp.getCode()
+                            + "\n\nNếu bạn không thực hiện đăng nhập, vui lòng đổi mật khẩu ngay.");
+            pendingOtp.setSent(true);
+            this.otpStore.put(storeKey(normalizedEmail, PURPOSE_MFA_LOGIN), pendingOtp);
+        }
+    }
+
+    @Override
+    public void verifyMfaEmailOtp(String email, String otp) {
+        if (isBlank(otp)) {
+            throw new BadRequestException("Vui lòng nhập mã xác thực 6 chữ số");
+        }
+        String normalizedEmail = normalizeEmail(email);
+        requireValidOtp(normalizedEmail, PURPOSE_MFA_LOGIN, otp.trim());
+        this.otpStore.remove(storeKey(normalizedEmail, PURPOSE_MFA_LOGIN));
+    }
+
     private PendingOtp createPendingOtp(String email, String purpose) {
         String key = storeKey(email, purpose);
         PendingOtp current = this.otpStore.get(key);
@@ -164,9 +202,10 @@ public class AuthOtpServiceImpl implements AuthOtpService {
         PendingOtp pendingOtp = new PendingOtp();
         pendingOtp.setEmail(email);
         pendingOtp.setPurpose(purpose);
+        OtpSettings otpSettings = securitySettingsService.getOtpSettings();
         pendingOtp.setCode(code);
-        pendingOtp.setExpiresAt(now.plusSeconds(otpConfig.getValidityInMinutes() * 60));
-        pendingOtp.setNextResendAt(now.plusSeconds(otpConfig.getResendDelayInSeconds()));
+        pendingOtp.setExpiresAt(now.plusSeconds(otpSettings.getValidityMinutes() * 60L));
+        pendingOtp.setNextResendAt(now.plusSeconds(otpSettings.getResendDelaySeconds()));
         return pendingOtp;
     }
 
@@ -179,7 +218,8 @@ public class AuthOtpServiceImpl implements AuthOtpService {
             this.otpStore.remove(storeKey(email, purpose));
             throw new BadRequestException("Mã OTP đã hết hạn");
         }
-        if (pendingOtp.getAttempts() >= otpConfig.getMaxAttempts()) {
+        OtpSettings otpSettings = securitySettingsService.getOtpSettings();
+        if (pendingOtp.getAttempts() >= otpSettings.getMaxAttempts()) {
             this.otpStore.remove(storeKey(email, purpose));
             throw new BadRequestException("Bạn đã nhập sai quá nhiều lần, vui lòng gửi lại mã");
         }
@@ -196,12 +236,13 @@ public class AuthOtpServiceImpl implements AuthOtpService {
             throw new BadRequestException("Chưa cấu hình Gmail App Password cho hệ thống");
         }
 
+        OtpSettings otpSettings = securitySettingsService.getOtpSettings();
         String senderAddress = isBlank(otpConfig.getMailFrom()) ? mailUsername : otpConfig.getMailFrom();
         SimpleMailMessage message = new SimpleMailMessage();
         message.setFrom(senderAddress);
         message.setTo(email);
         message.setSubject(subject);
-        message.setText(body + "\n\nMã có hiệu lực trong " + otpConfig.getValidityInMinutes() + " phút.");
+        message.setText(body + "\n\nMã có hiệu lực trong " + otpSettings.getValidityMinutes() + " phút.");
 
         try {
             if (this.mailSender instanceof JavaMailSenderImpl javaMailSender) {

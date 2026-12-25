@@ -87,12 +87,14 @@ public class AuditLogServiceImpl implements AuditLogService {
         StringBuilder sb = new StringBuilder();
         // UTF-8 BOM Excel Vietnamese display support
         sb.append('\uFEFF');
-        sb.append("Log ID,Thời gian,Mã User,Thực thể,ID Thực thể,Hành động,Mã HTTP\n");
+        sb.append("Log ID,Thời gian,Mã User,Device ID,IP,Thực thể,ID Thực thể,Hành động,Mã HTTP\n");
 
         for (ResAuditLogDTO item : logs) {
             sb.append(escapeCsv(item.getLogId())).append(",");
             sb.append(escapeCsv(item.getCreatedAt() != null ? item.getCreatedAt().format(DATE_TIME_FORMATTER) : "")).append(",");
             sb.append(escapeCsv(item.getUserId())).append(",");
+            sb.append(escapeCsv(item.getDeviceId())).append(",");
+            sb.append(escapeCsv(item.getIpAddress())).append(",");
             sb.append(escapeCsv(item.getEntityType())).append(",");
             sb.append(escapeCsv(item.getEntityId())).append(",");
             sb.append(escapeCsv(item.getAction())).append(",");
