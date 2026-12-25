@@ -87,8 +87,14 @@ public class CommentServiceImpl implements CommentService {
             throw new ForbiddenException("Bạn không có quyền sửa bình luận này");
         }
 
-        comment.setCommentText(req.getCommentText());
+        boolean isModerator = permissionService.hasPermission("post", "UPDATE")
+                || permissionService.hasPermission("post-review", "CREATE");
+        SpamFilterService.SpamCheckResult spamCheck = spamFilterService.evaluate(req.getCommentText());
+        String finalStatus = isModerator ? "approved" : (spamCheck.isSpam() ? "spam" : "pending");
+
+        comment.setCommentText(spamCheck.getProcessedText());
         comment.setImageUrl(req.getImageUrl());
+        comment.setStatus(finalStatus);
         comment.setUpdatedBy(currentUserId);
 
         return commentRepository.save(comment);

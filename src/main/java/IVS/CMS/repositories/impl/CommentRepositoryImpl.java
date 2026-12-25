@@ -124,7 +124,7 @@ public class CommentRepositoryImpl implements CommentRepository {
             params.addValue("status", status.toLowerCase());
         }
 
-        sql.append(" ORDER BY c.created_at ASC");
+        sql.append(" ORDER BY c.created_at DESC");
 
         return jdbcTemplate.query(sql.toString(), params, (rs, rowNum) -> mapCommentDTO(rs));
     }
