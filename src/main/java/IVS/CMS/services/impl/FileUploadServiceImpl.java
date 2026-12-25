@@ -61,13 +61,17 @@ public class FileUploadServiceImpl implements FileUploadService {
         if (file == null || file.isEmpty()) throw new BadRequestException("Vui lòng chọn file CV");
         if (file.getSize() > 5 * 1024 * 1024) throw new BadRequestException("Dung lượng CV không được vượt quá 5MB");
         String name = file.getOriginalFilename();
-        String lower = name == null ? "" : name.toLowerCase(Locale.ROOT);
-        if (!lower.endsWith(".pdf") && !lower.endsWith(".doc") && !lower.endsWith(".docx")) {
-            throw new BadRequestException("CV chỉ hỗ trợ PDF, DOC hoặc DOCX");
+        if (name == null || !name.toLowerCase(Locale.ROOT).endsWith(".pdf")
+                || !"application/pdf".equalsIgnoreCase(file.getContentType())) {
+            throw new BadRequestException("Chỉ cho phép upload CV định dạng PDF (.pdf)");
         }
         try {
+            byte[] content = file.getBytes();
+            if (!CvPdfValidator.containsPdfHeader(content)) {
+                throw new BadRequestException("Chỉ cho phép upload CV định dạng PDF (.pdf)");
+            }
             String publicId = UUID.randomUUID().toString();
-            Map<?, ?> result = cloudinary.uploader().upload(file.getBytes(), ObjectUtils.asMap(
+            Map<?, ?> result = cloudinary.uploader().upload(content, ObjectUtils.asMap(
                     "folder", "job-cvs",
                     "public_id", publicId,
                     "resource_type", "raw"));
