@@ -1,0 +1,16 @@
+.git
+.gitignore
+.gradle
+build
+bin
+.env
+.env.*
+uploads
+logs
+docs
+migrations
+scratch
+CMS
+ga4-key.json
+*.md
+*.sql
