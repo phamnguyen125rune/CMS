@@ -57,12 +57,25 @@ public class PostServiceImpl implements PostService {
         PostCategory category = this.categoryRepository.findById(req.getCategoryId())
                 .orElseThrow(() -> new ResourceNotFoundException("Danh mục không tồn tại"));
 
+        PostStatusEnum initialStatus = req.getStatus() != null ? req.getStatus() : PostStatusEnum.DRAFT;
+        if (initialStatus != PostStatusEnum.DRAFT && initialStatus != PostStatusEnum.PENDING) {
+            throw new BadRequestException("Chỉ được tạo bài viết ở trạng thái DRAFT hoặc PENDING.");
+        }
+
         Post post = this.postMapper.reqCreateToPost(req);
-        post.setStatus(PostStatusEnum.DRAFT);
+        post.setStatus(initialStatus);
         post.setCreatedAt(LocalDateTime.now());
         post.setCreatedBy(SecurityService.getCurrentUserId().orElse(null));
 
         Post savedPost = this.postRepository.save(post);
+        if (initialStatus == PostStatusEnum.PENDING) {
+            PostReview pendingReview = new PostReview();
+            pendingReview.setPostId(savedPost.getPostId());
+            pendingReview.setReviewerId(savedPost.getCreatedBy());
+            pendingReview.setAction(PostReviewActionEnum.PENDING);
+            pendingReview.setCreatedAt(LocalDateTime.now());
+            this.postReviewRepository.save(pendingReview);
+        }
         this.postRepository.addTagsToPost(savedPost.getPostId(), req.getTagIds());
         this.postRepository.addMediaToPost(savedPost.getPostId(), req.getMediaIds());
 
@@ -198,10 +211,13 @@ public class PostServiceImpl implements PostService {
             page = 1;
         if (pageSize < 1)
             pageSize = 10;
+        if (pageSize > 100)
+            pageSize = 100;
 
         long total = this.postRepository.count(filter);
         int pages = (int) Math.ceil((double) total / pageSize);
-        int offset = (page - 1) * pageSize;
+        long offsetLong = (long) (page - 1) * pageSize;
+        int offset = offsetLong > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) offsetLong;
 
         List<ResPostListDTO> listPostRes = this.postRepository.findAll(filter, pageSize, offset);
 
@@ -282,8 +298,8 @@ public class PostServiceImpl implements PostService {
             pendingReview.setCreatedAt(LocalDateTime.now());
             this.postReviewRepository.save(pendingReview);
         } else if (newStatus == PostStatusEnum.DRAFT) {
-            if (oldStatus != PostStatusEnum.PENDING) {
-                throw new BadRequestException("Chỉ bài viết đang chờ duyệt mới có thể rút về DRAFT.");
+            if (oldStatus != PostStatusEnum.PENDING && oldStatus != PostStatusEnum.APPROVED) {
+                throw new BadRequestException("Chỉ bài viết đang chờ duyệt hoặc đã duyệt mới có thể rút về DRAFT.");
             }
             if (withdrawReason == null || withdrawReason.trim().isEmpty()) {
                 throw new BadRequestException("Lý do rút bài viết không được để trống.");
@@ -305,10 +321,14 @@ public class PostServiceImpl implements PostService {
         }
 
         Long updatedBy = SecurityService.getCurrentUserId().orElse(null);
-        this.postRepository.updateStatus(post.getPostId(), newStatus.name(), withdrawReason);
+        String effectiveWithdrawReason = (newStatus == PostStatusEnum.DRAFT
+                && (oldStatus == PostStatusEnum.PENDING || oldStatus == PostStatusEnum.APPROVED))
+                ? withdrawReason
+                : null;
+        this.postRepository.updateStatus(post.getPostId(), newStatus.name(), effectiveWithdrawReason);
         post.setStatus(newStatus);
-        if (newStatus == PostStatusEnum.DRAFT && oldStatus == PostStatusEnum.PENDING) {
-            post.setWithdrawReason(withdrawReason);
+        if (effectiveWithdrawReason != null) {
+            post.setWithdrawReason(effectiveWithdrawReason);
         }
 
         this.eventPublisher.publishEvent(new AuditLogEvent(
@@ -321,10 +341,7 @@ public class PostServiceImpl implements PostService {
                         "postId", id,
                         "oldStatus", oldStatus != null ? oldStatus.name() : "N/A",
                         "newStatus", newStatus.name(),
-                        "withdrawReason", newStatus == PostStatusEnum.DRAFT
-                                && oldStatus == PostStatusEnum.PENDING
-                                ? (withdrawReason != null ? withdrawReason : "")
-                                : "",
+                        "withdrawReason", effectiveWithdrawReason != null ? effectiveWithdrawReason : "",
                         "message", "Cập nhật trạng thái bài viết thành công"
                 ),
                 200

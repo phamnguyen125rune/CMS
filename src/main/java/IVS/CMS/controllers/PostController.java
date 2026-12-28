@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import IVS.CMS.services.dto.request.ReqPostAllowCommentsDTO;
 import IVS.CMS.services.dto.request.ReqPostCreateDTO;
 import IVS.CMS.services.dto.request.ReqPostFilterDTO;
 import IVS.CMS.services.dto.request.ReqPostStatusDTO;
@@ -78,9 +79,8 @@ public class PostController {
     @PreAuthorize("@permissionService.hasPermission('post', 'UPDATE')")
     public ResponseEntity<Void> updateAllowComments(
             @PathVariable("id") long id,
-            @RequestBody java.util.Map<String, Boolean> body) {
-        boolean allowComments = Boolean.TRUE.equals(body.get("allowComments"));
-        this.postService.updateAllowComments(id, allowComments);
+            @Valid @RequestBody ReqPostAllowCommentsDTO req) {
+        this.postService.updateAllowComments(id, req.getAllowComments());
         return ResponseEntity.ok().build();
     }
 

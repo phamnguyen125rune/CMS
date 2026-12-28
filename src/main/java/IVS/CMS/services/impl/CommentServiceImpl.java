@@ -183,6 +183,14 @@ public class CommentServiceImpl implements CommentService {
                 }
             }
         }
+        java.util.Comparator<ResCommentDTO> replyAsc = java.util.Comparator.comparing(
+                ResCommentDTO::getCreatedAt,
+                java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder()));
+        for (ResCommentDTO c : map.values()) {
+            if (c.getReplies() != null && c.getReplies().size() > 1) {
+                c.getReplies().sort(replyAsc);
+            }
+        }
         return rootComments;
     }
 
