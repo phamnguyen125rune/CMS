@@ -1,6 +1,7 @@
 package IVS.CMS.services;
 
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.http.ResponseEntity;
 import org.springframework.core.io.Resource;
@@ -17,6 +18,8 @@ public interface MediaService {
     List<ResMediaDTO> getAllMedia();
 
     List<ResMediaDTO> searchAndFilter(String keyword, String fileType);
+
+    Map<String, Object> searchAndFilterPaginated(String keyword, String fileType, int page, int size);
 
     void delete(long mediaId);
 }

@@ -15,6 +15,10 @@ public interface MediaRepository  {
 
     List<Media> searchAndFilter(String keyword, String fileType);
 
+    List<Media> searchAndFilter(String keyword, String fileType, int page, int size);
+
+    long countSearchAndFilter(String keyword, String fileType);
+    
     boolean existsInPostMedia(long mediaId);
 
     long count();

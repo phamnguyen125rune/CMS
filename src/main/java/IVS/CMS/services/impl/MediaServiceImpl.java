@@ -43,27 +43,11 @@ public class MediaServiceImpl implements MediaService {
                         "jpg", "jpeg", "png", "gif", "webp", "bmp", "avif");
         private static final Set<String> ALLOWED_VIDEO_EXTENSIONS = Set.of(
                         "mp4", "webm", "mov", "m4v", "avi", "mkv");
-        private static final Set<String> ALLOWED_OTHER_EXTENSIONS = Set.of(
-                        "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv",
-                        "mp3", "wav", "zip");
-
         private static final Set<String> ALLOWED_IMAGE_MIME_TYPES = Set.of(
                         "image/jpeg", "image/png", "image/gif", "image/webp", "image/bmp", "image/x-ms-bmp", "image/avif");
         private static final Set<String> ALLOWED_VIDEO_MIME_TYPES = Set.of(
                         "video/mp4", "video/webm", "video/quicktime", "video/x-m4v", "video/mp4v-es",
                         "video/x-msvideo", "video/avi", "video/x-matroska");
-        private static final Set<String> ALLOWED_OTHER_MIME_TYPES = Set.of(
-                        "application/pdf",
-                        "application/msword",
-                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                        "application/vnd.ms-excel",
-                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        "application/vnd.ms-powerpoint",
-                        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                        "text/plain", "text/csv",
-                        "audio/mpeg", "audio/mp3", "audio/wav", "audio/x-wav",
-                        "application/zip", "application/x-zip-compressed",
-                        "application/octet-stream");
         private final MediaRepository mediaRepository;
         private final UploadConfig uploadConfig;
         private final Cloudinary cloudinary;
@@ -103,11 +87,8 @@ public class MediaServiceImpl implements MediaService {
         
                 boolean validVideo = ALLOWED_VIDEO_EXTENSIONS.contains(extension)
                         && ALLOWED_VIDEO_MIME_TYPES.contains(normalizedContentType);
-
-                boolean validOther = ALLOWED_OTHER_EXTENSIONS.contains(extension)
-                        && ALLOWED_OTHER_MIME_TYPES.contains(normalizedContentType);
         
-                if (!validImage && !validVideo && !validOther) {
+                if (!validImage && !validVideo) {
                         throw new BadRequestException("Định dạng file không được hỗ trợ: ." + extension);
                 }
 
@@ -127,6 +108,31 @@ public class MediaServiceImpl implements MediaService {
                                 .map(this::toDTO)
                                 .collect(Collectors.toList());
         }
+
+
+        @Override
+        public Map<String, Object> searchAndFilterPaginated(String keyword, String fileType, int page, int size) {
+
+                int safePage = Math.max(page, 1);
+                int safeSize = Math.max(size, 1);
+                long total = mediaRepository.countSearchAndFilter(keyword, fileType);
+                int totalPages = (int) Math.ceil((double) total / safeSize);
+                int effectivePage = totalPages == 0 ? 1 : Math.min(safePage, totalPages);
+                List<ResMediaDTO> result = mediaRepository.searchAndFilter(keyword, fileType, effectivePage, safeSize).stream().map(this::toDTO).collect(Collectors.toList());
+                
+                Map<String, Object> meta = new java.util.LinkedHashMap<>();
+                meta.put("page", effectivePage);
+                meta.put("size", safeSize);
+                meta.put("total", total);
+                meta.put("pages", totalPages);
+
+                Map<String, Object> response = new java.util.LinkedHashMap<>();
+                response.put("result", result);
+                response.put("meta", meta);
+
+                return response;
+        }
+
 
         @Override
         public ResMediaDTO upload(MultipartFile file) {

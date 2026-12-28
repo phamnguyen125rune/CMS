@@ -28,10 +28,16 @@ public class MediaController {
 
     @GetMapping
     @PreAuthorize("@permissionService.hasPermission('media', 'VIEW')")
-    public ResponseEntity<List<ResMediaDTO>> getMedia(@RequestParam(required = false) String keyword,
-            @RequestParam(required = false) String fileType) {
-        return ResponseEntity.ok(
-                mediaService.searchAndFilter(keyword, fileType));
+    public ResponseEntity<java.util.Map<String, Object>> getMedia(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false, defaultValue = "all") String fileType,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "5") int size) {
+
+        int safePage = Math.max(page, 1);
+        int safeSize = Math.max(1, Math.min(size, 100));
+
+        return ResponseEntity.ok(mediaService.searchAndFilterPaginated(keyword, fileType, safePage, safeSize));
     }
 
     @PostMapping("/upload")
@@ -49,8 +55,7 @@ public class MediaController {
 
     @GetMapping("/{mediaId}/download")
     @PreAuthorize("@permissionService.hasPermission('media', 'VIEW')")
-    public ResponseEntity<Resource> downloadMedia(
-            @PathVariable("mediaId") long mediaId) {
+    public ResponseEntity<Resource> downloadMedia(@PathVariable("mediaId") long mediaId) {
         return mediaService.download(mediaId);
     }
 
