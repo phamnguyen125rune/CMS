@@ -15,7 +15,7 @@ public record AppearanceConfig(
         @Pattern(regexp = "^#[0-9A-Fa-f]{6}$")
         String primaryColor,
         @NotBlank
-        @Pattern(regexp = "plusJakarta|system|serif|mono")
+        @Pattern(regexp = "inter|beVietnamPro|plusJakarta|roboto")
         String fontFamily,
         @NotBlank
         @Pattern(regexp = "compact|standard|wide")
@@ -32,7 +32,7 @@ public record AppearanceConfig(
         return new AppearanceConfig(
                 "light",
                 "#2563eb",
-                "plusJakarta",
+                "inter",
                 "standard",
                 AdminContentPadding.defaults());
     }

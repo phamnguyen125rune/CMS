@@ -59,7 +59,22 @@ public class AppearanceSettingsServiceImpl implements AppearanceSettingsService 
 
     private AppearanceConfig deserialize(String json) {
         try {
-            return objectMapper.readValue(json, AppearanceConfig.class);
+            AppearanceConfig raw = objectMapper.readValue(json, AppearanceConfig.class);
+            String normalizedFont = switch (raw.fontFamily()) {
+                case "system" -> "inter";
+                case "serif" -> "beVietnamPro";
+                case "mono" -> "roboto";
+                default -> raw.fontFamily();
+            };
+            if (normalizedFont.equals(raw.fontFamily())) {
+                return raw;
+            }
+            return new AppearanceConfig(
+                    raw.themeMode(),
+                    raw.primaryColor(),
+                    normalizedFont,
+                    raw.layoutPreset(),
+                    raw.adminContentPadding());
         } catch (IOException exception) {
             throw new IllegalStateException("Cấu hình giao diện đã lưu không hợp lệ.", exception);
         }
