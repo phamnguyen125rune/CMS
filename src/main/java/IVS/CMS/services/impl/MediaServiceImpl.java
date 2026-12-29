@@ -41,39 +41,36 @@ import IVS.CMS.services.MediaService;
 import IVS.CMS.services.dto.response.ResMediaDTO;
 import IVS.CMS.services.error.BadRequestException;
 import IVS.CMS.services.error.ResourceNotFoundException;
+import IVS.CMS.config.PaginationConfig;
 
 @Service
 public class MediaServiceImpl implements MediaService {
 
-    private static final Set<String> ALLOWED_IMAGE_EXTENSIONS = Set.of(
-            "jpg", "jpeg", "png", "gif", "webp", "bmp", "avif");
-
-    private static final Set<String> ALLOWED_VIDEO_EXTENSIONS = Set.of(
-            "mp4", "webm", "mov", "m4v", "avi", "mkv");
-
+    private static final Set<String> ALLOWED_IMAGE_EXTENSIONS = Set.of("jpg", "jpeg", "png", "gif", "webp", "bmp", "avif");
+    private static final Set<String> ALLOWED_VIDEO_EXTENSIONS = Set.of("mp4", "webm", "mov", "m4v", "avi", "mkv");
     private static final Set<String> ALLOWED_IMAGE_MIME_TYPES = Set.of(
             "image/jpeg", "image/png", "image/gif", "image/webp",
             "image/bmp", "image/x-ms-bmp", "image/avif");
-
     private static final Set<String> ALLOWED_VIDEO_MIME_TYPES = Set.of(
             "video/mp4", "video/webm", "video/quicktime",
             "video/x-m4v", "video/mp4v-es", "video/x-msvideo",
             "video/avi", "video/x-matroska");
-
     private final MediaRepository mediaRepository;
     private final MediaDeleteRepository mediaDeleteRepository;
     private final UploadConfig uploadConfig;
     private final Cloudinary cloudinary;
+    private final PaginationConfig paginationConfig;
 
     @Value("${cloudinary.media-folder:}")
     private String mediaFolder;
 
-    public MediaServiceImpl(MediaRepository mediaRepository, MediaDeleteRepository mediaDeleteRepository, UploadConfig uploadConfig, Cloudinary cloudinary) {
+    public MediaServiceImpl(MediaRepository mediaRepository, MediaDeleteRepository mediaDeleteRepository, UploadConfig uploadConfig, Cloudinary cloudinary, PaginationConfig paginationConfig) {
 
         this.mediaRepository = mediaRepository;
         this.mediaDeleteRepository = mediaDeleteRepository;
         this.uploadConfig = uploadConfig;
         this.cloudinary = cloudinary;
+        this.paginationConfig = paginationConfig;
     }
 
     private String validateMediaFile(MultipartFile file, String fileName) {
@@ -122,17 +119,12 @@ public class MediaServiceImpl implements MediaService {
     @Override
     public Map<String, Object> searchAndFilterPaginated(String keyword, String fileType, int page, int size) {
 
-        int safePage = Math.max(page, 1);
-        int safeSize = Math.max(size, 1);
-
+        int safePage = Math.max(page, paginationConfig.getDefaultPage());
+        int safeSize = Math.min(Math.max(size, 1), paginationConfig.getMaxSize());
         long total = mediaRepository.countSearchAndFilter(keyword, fileType);
-
         int totalPages = (int) Math.ceil((double) total / safeSize);
-
         int effectivePage = totalPages == 0 ? 1 : Math.min(safePage, totalPages);
-
-        List<ResMediaDTO> result = mediaRepository.searchAndFilter(
-                keyword, fileType, effectivePage, safeSize).stream().map(this::toDTO).collect(Collectors.toList());
+        List<ResMediaDTO> result = mediaRepository.searchAndFilter(keyword, fileType, effectivePage, safeSize).stream().map(this::toDTO).collect(Collectors.toList());
 
         Map<String, Object> meta = new LinkedHashMap<>();
         meta.put("page", effectivePage);
@@ -149,7 +141,6 @@ public class MediaServiceImpl implements MediaService {
 
     @Override
     public ResMediaDTO upload(MultipartFile file) {
-
         if (file == null || file.isEmpty()) {
             throw new BadRequestException("File không được để trống");
         }
@@ -167,21 +158,16 @@ public class MediaServiceImpl implements MediaService {
         }
 
         String fileName = Paths.get(originalFileName).getFileName().toString();
-
         String fileType = validateMediaFile(file, fileName);
-
         String normalizedContentType = file.getContentType().toLowerCase(Locale.ROOT);
 
         try {
 
             String publicId = UUID.randomUUID().toString();
-
             String resourceType = normalizedContentType.startsWith("video/") ? "video" : "image";
-
             Map<?, ?> uploadResult = cloudinary.uploader().upload(
                     file.getBytes(),
                     ObjectUtils.asMap("folder", mediaFolder, "public_id", publicId, "resource_type", resourceType));
-
             Object secureUrlObj = uploadResult.get("secure_url");
             Object publicIdObj = uploadResult.get("public_id");
 
@@ -190,9 +176,7 @@ public class MediaServiceImpl implements MediaService {
             }
 
             String secureUrl = secureUrlObj.toString();
-
             String storedPublicId = (publicIdObj != null && !publicIdObj.toString().isBlank()) ? publicIdObj.toString() : (mediaFolder + "/" + publicId);
-
             Media media = new Media();
 
             media.setFileName(fileName);
@@ -203,9 +187,7 @@ public class MediaServiceImpl implements MediaService {
             media.setFileSize((int) file.getSize());
 
             SecurityService.getCurrentUserId().ifPresent(media::setUploadedBy);
-
             media.setUploadedAt(LocalDateTime.now());
-
             Media savedMedia = mediaRepository.save(media);
 
             return toDTO(savedMedia);
@@ -218,9 +200,7 @@ public class MediaServiceImpl implements MediaService {
 
     @Override
     public ResponseEntity<Resource> view(long id) {
-
         Media media = mediaRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy file với id: " + id));
-
         String url = resolveMediaUrl(media);
 
         return ResponseEntity.status(HttpStatus.FOUND).location(URI.create(url)).build();
@@ -228,18 +208,14 @@ public class MediaServiceImpl implements MediaService {
 
     @Override
     public ResponseEntity<Resource> download(long id) {
-
         Media media = mediaRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("File " + id + " không tồn tại"));
 
         try {
 
             String url = resolveMediaUrl(media);
-
             // Loại bỏ f_auto để Cloudinary trả định dạng gốc.
             url = url.replace("/f_auto/", "/");
-
             RestTemplate restTemplate = new RestTemplate();
-
             byte[] fileBytes = restTemplate.getForObject(url, byte[].class);
 
             if (fileBytes == null || fileBytes.length == 0) {
@@ -247,14 +223,11 @@ public class MediaServiceImpl implements MediaService {
             }
 
             String fileName = media.getFileName();
-
             String mimeType = media.getMimeType() != null ? media.getMimeType() : MediaType.APPLICATION_OCTET_STREAM_VALUE;
-
             HttpHeaders headers = new HttpHeaders();
 
             headers.setContentType(MediaType.parseMediaType(mimeType));
             headers.setContentLength(fileBytes.length);
-
             headers.setContentDisposition(ContentDisposition.attachment().filename(fileName, StandardCharsets.UTF_8).build());
 
             return new ResponseEntity<>(new ByteArrayResource(fileBytes), headers, HttpStatus.OK);
@@ -293,10 +266,7 @@ public class MediaServiceImpl implements MediaService {
                 return;
             }
 
-            String resourceType = media.getMimeType() != null
-                    && media.getMimeType()
-                            .toLowerCase(Locale.ROOT)
-                            .startsWith("video/") ? "video" : "image";
+            String resourceType = media.getMimeType() != null && media.getMimeType().toLowerCase(Locale.ROOT).startsWith("video/") ? "video" : "image";
 
             // Tạo yêu cầu xóa Cloudinary.
             MediaDelete mediaDelete = new MediaDelete();
@@ -327,7 +297,6 @@ public class MediaServiceImpl implements MediaService {
     }
 
     private ResMediaDTO toDTO(Media media) {
-
         ResMediaDTO response = new ResMediaDTO();
 
         response.setMediaId(media.getMediaId());
