@@ -166,6 +166,8 @@ public class PostRepositoryImpl implements PostRepository {
             String status = filter.getStatus().trim().toUpperCase(Locale.ROOT);
             condition.append(" AND p.status = :status ");
             params.addValue("status", status.toLowerCase(Locale.ROOT));
+        } else {
+            condition.append(" AND p.status != 'deleted' ");
         }
         if (filter.getReviewAction() != null && !filter.getReviewAction().trim().isEmpty()) {
             String reviewAction = filter.getReviewAction().trim().toUpperCase(Locale.ROOT);
@@ -229,7 +231,7 @@ public class PostRepositoryImpl implements PostRepository {
 
     @Override
     public boolean existsBySlug(String slug) {
-        String sql = "SELECT COUNT(1) FROM posts WHERE slug = :slug";
+        String sql = "SELECT COUNT(1) FROM posts WHERE slug = :slug AND status != 'deleted'";
         MapSqlParameterSource params = new MapSqlParameterSource("slug", slug);
         Integer count = jdbcTemplate.queryForObject(sql, params, Integer.class);
         return count != null && count > 0;
@@ -237,7 +239,7 @@ public class PostRepositoryImpl implements PostRepository {
 
     @Override
     public boolean existsBySlugForUpdate(long id, String slug) {
-        String sql = "SELECT COUNT(1) FROM posts WHERE slug = :slug AND post_id != :id";
+        String sql = "SELECT COUNT(1) FROM posts WHERE slug = :slug AND post_id != :id AND status != 'deleted'";
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("slug", slug)
                 .addValue("id", id);
@@ -335,7 +337,7 @@ public class PostRepositoryImpl implements PostRepository {
 
     @Override
     public Optional<Post> findBySlug(String slug) {
-        String sql = "SELECT * FROM posts WHERE slug = :slug";
+        String sql = "SELECT * FROM posts WHERE slug = :slug AND status != 'deleted'";
         MapSqlParameterSource params = new MapSqlParameterSource("slug", slug);
         return jdbcTemplate.query(sql, params, mapperDb).stream().findFirst();
     }
@@ -345,7 +347,7 @@ public class PostRepositoryImpl implements PostRepository {
         String sql = "SELECT * FROM posts WHERE slug = :slug AND status = :status";
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("slug", slug)
-                .addValue("status", status.name().toLowerCase(Locale.ROOT));
+                .addValue("status", status.name());
         return jdbcTemplate.query(sql, params, mapperDb).stream().findFirst();
     }
 

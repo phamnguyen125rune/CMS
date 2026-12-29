@@ -1,5 +1,6 @@
 package IVS.CMS.services.dto.request;
 
+import IVS.CMS.domain.constants.PostStatusEnum;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -44,4 +45,5 @@ public class ReqPostCreateDTO {
     private List<Long> tagIds;
     private List<Long> mediaIds;
     private Boolean allowComments = true;
+    private PostStatusEnum status = PostStatusEnum.DRAFT;
 }
