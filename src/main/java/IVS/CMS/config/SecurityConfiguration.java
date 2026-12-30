@@ -73,7 +73,10 @@ public class SecurityConfiguration {
                                                 if (openApiEnabled) {
                                                         authz.requestMatchers(openApiEndpoints).permitAll();
                                                 }
-                                                authz.requestMatchers(HttpMethod.POST, "/api/v1/form-details").permitAll()
+                                                authz.requestMatchers(HttpMethod.POST,
+                                                                                "/api/v1/form-details",
+                                                                                "/api/v1/job-applications")
+                                                                .permitAll()
                                                                 .requestMatchers(HttpMethod.GET,
                                                                                 "/api/v1/posts/public/**",
                                                                                 "/api/v1/posts/*/comments",
@@ -92,6 +95,7 @@ public class SecurityConfiguration {
                                                                                 "/api/v1/collaborator-settings",
                                                                                 "/api/v1/appearance/client",
                                                                                 "/api/v1/form-categories/**",
+                                                                                "/api/v1/job-application-categories/**",
                                                                                 "/api/v1/legal-pages/**",
                                                                                 "/api/v1/gmail/oauth/callback",
                                                                                 "/api/v1/security/public-policy")
