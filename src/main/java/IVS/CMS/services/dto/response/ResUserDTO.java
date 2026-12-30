@@ -22,6 +22,7 @@ public class ResUserDTO {
     private String address;
     private Boolean isActive;
     private Boolean isSystem;
+    private Boolean hasPassword;
     private RoleUser role;
     private LocalDateTime createdAt;
     private Long createdBy;

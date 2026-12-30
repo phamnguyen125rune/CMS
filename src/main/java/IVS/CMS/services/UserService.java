@@ -4,6 +4,7 @@ import java.util.List;
 import org.springframework.web.multipart.MultipartFile;
 import IVS.CMS.domain.User;
 import IVS.CMS.services.dto.request.ReqChangePasswordDTO;
+import IVS.CMS.services.dto.request.ReqCustomerRegisterDTO;
 import IVS.CMS.services.dto.request.ReqUpdateProfileDTO;
 import IVS.CMS.services.dto.request.ReqUserCreateDTO;
 import IVS.CMS.services.dto.request.ReqUserUpdateDTO;
@@ -31,6 +32,10 @@ public interface UserService {
     User handleGetUserByEmailOrEmployeeCodeIncludeDeleted(String loginId);
 
     ResUserCreateDTO register(ReqUserCreateDTO req);
+
+    ResUserCreateDTO registerCustomer(ReqCustomerRegisterDTO req);
+
+    User updateMyEmail(long userId, String newEmail);
 
     void softDeleteUser(Long id);
 
