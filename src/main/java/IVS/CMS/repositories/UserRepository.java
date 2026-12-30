@@ -35,6 +35,10 @@ public interface UserRepository {
 
     boolean existsByPhoneNumber(String phoneNumber);
 
+    boolean existsByPhoneNumberForUpdate(long userId, String phoneNumber);
+
+    void updateEmail(long userId, String email, Long updatedBy, LocalDateTime updatedAt);
+
     Optional<User> findByIdIncludeDeleted(long userId);
 
     long count();

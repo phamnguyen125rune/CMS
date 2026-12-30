@@ -39,7 +39,9 @@ public class SecurityConfiguration {
                         "/login/oauth2/**",
                         "/api/v1/auth/forgot-password/request-otp",
                         "/api/v1/auth/forgot-password/verify-otp",
-                        "/api/v1/auth/forgot-password/reset"
+                        "/api/v1/auth/forgot-password/reset",
+                        "/api/v1/auth/customer/register/request-otp",
+                        "/api/v1/auth/customer/register/verify-otp"
         };
 
         private final String[] openApiEndpoints = {

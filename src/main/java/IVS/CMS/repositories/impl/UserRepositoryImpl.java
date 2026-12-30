@@ -205,6 +205,33 @@ public class UserRepositoryImpl implements UserRepository {
     }
 
     @Override
+    public boolean existsByPhoneNumberForUpdate(long userId, String phoneNumber) {
+        String sql = "SELECT COUNT(1) FROM users WHERE phone_number = :phoneNumber AND user_id != :userId";
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("phoneNumber", phoneNumber)
+                .addValue("userId", userId);
+        Integer count = jdbcTemplate.queryForObject(sql, params, Integer.class);
+        return count != null && count > 0;
+    }
+
+    @Override
+    public void updateEmail(long userId, String email, Long updatedBy, LocalDateTime updatedAt) {
+        String sql = """
+                UPDATE users
+                SET email = :email,
+                    updated_at = :updatedAt,
+                    updated_by = :updatedBy
+                WHERE user_id = :userId AND deleted_at IS NULL
+                """;
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("userId", userId)
+                .addValue("email", email)
+                .addValue("updatedBy", updatedBy)
+                .addValue("updatedAt", updatedAt);
+        jdbcTemplate.update(sql, params);
+    }
+
+    @Override
     public String findMaxEmployeeCode() {
         String sql = "SELECT MAX(employee_code) FROM users WHERE employee_code LIKE 'EMP%'";
         return jdbcTemplate.queryForObject(sql, new MapSqlParameterSource(), String.class);

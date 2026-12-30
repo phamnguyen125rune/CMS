@@ -20,12 +20,14 @@ import org.springframework.transaction.annotation.Transactional;
 
 import IVS.CMS.config.OtpConfig;
 import IVS.CMS.domain.User;
+import IVS.CMS.services.dto.request.ReqCustomerRegisterDTO;
 import IVS.CMS.services.dto.request.ReqResetPasswordWithOtpDTO;
 import IVS.CMS.services.dto.request.ReqUserCreateDTO;
 import IVS.CMS.services.dto.response.ResOtpVerifyDTO;
 import IVS.CMS.services.dto.response.ResUserCreateDTO;
 import IVS.CMS.repositories.UserRepository;
 import IVS.CMS.services.AuthOtpService;
+import IVS.CMS.services.PasswordPolicyService;
 import IVS.CMS.services.SecuritySettingsService;
 import IVS.CMS.services.UserService;
 import IVS.CMS.services.dto.security.SecuritySettingsDTO.OtpSettings;
@@ -36,6 +38,8 @@ import lombok.Data;
 public class AuthOtpServiceImpl implements AuthOtpService {
     private static final Logger log = LoggerFactory.getLogger(AuthOtpServiceImpl.class);
     private static final String PURPOSE_REGISTER = "REGISTER";
+    private static final String PURPOSE_CUSTOMER_REGISTER = "CUSTOMER_REGISTER";
+    private static final String PURPOSE_CHANGE_EMAIL = "CHANGE_EMAIL";
     private static final String PURPOSE_RESET_PASSWORD = "RESET_PASSWORD";
     private static final String PURPOSE_MFA_LOGIN = "MFA_LOGIN";
 
@@ -46,6 +50,7 @@ public class AuthOtpServiceImpl implements AuthOtpService {
     private final UserService userService;
     private final OtpConfig otpConfig;
     private final SecuritySettingsService securitySettingsService;
+    private final PasswordPolicyService passwordPolicyService;
 
     @Value("${spring.mail.username:}")
     private String mailUsername;
@@ -58,12 +63,14 @@ public class AuthOtpServiceImpl implements AuthOtpService {
             UserRepository userRepository,
             UserService userService,
             OtpConfig otpConfig,
-            SecuritySettingsService securitySettingsService) {
+            SecuritySettingsService securitySettingsService,
+            PasswordPolicyService passwordPolicyService) {
         this.mailSender = mailSender;
         this.userRepository = userRepository;
         this.userService = userService;
         this.otpConfig = otpConfig;
         this.securitySettingsService = securitySettingsService;
+        this.passwordPolicyService = passwordPolicyService;
     }
 
     @Override
@@ -100,6 +107,76 @@ public class AuthOtpServiceImpl implements AuthOtpService {
 
         this.otpStore.remove(storeKey(normalizedEmail, PURPOSE_REGISTER));
         return this.userService.register(pendingRegistration);
+    }
+
+    @Override
+    public void sendCustomerRegisterOtp(ReqCustomerRegisterDTO req) {
+        String email = normalizeEmail(req.getEmail());
+        String phone = isBlank(req.getPhoneNumber()) ? null : req.getPhoneNumber().trim();
+
+        if (this.userRepository.existsByEmail(email)) {
+            throw new BadRequestException("Email " + email + " đã tồn tại!");
+        }
+        if (phone != null && this.userRepository.existsByPhoneNumber(phone)) {
+            throw new BadRequestException("Số điện thoại " + phone + " đã được sử dụng!");
+        }
+        this.passwordPolicyService.validate(req.getPassword());
+
+        ReqCustomerRegisterDTO pendingCustomer = new ReqCustomerRegisterDTO();
+        BeanUtils.copyProperties(req, pendingCustomer);
+        pendingCustomer.setEmail(email);
+        pendingCustomer.setPhoneNumber(phone);
+        pendingCustomer.setFullName(req.getFullName().trim());
+
+        PendingOtp pendingOtp = createPendingOtp(email, PURPOSE_CUSTOMER_REGISTER);
+        pendingOtp.setPendingCustomerRegistration(pendingCustomer);
+
+        if (!pendingOtp.isSent()) {
+            sendOtpEmail(email, pendingOtp.getCode(), "Xác thực đăng ký tài khoản CMS",
+                    "Mã xác thực đăng ký tài khoản khách hàng CMS của bạn là: " + pendingOtp.getCode());
+            pendingOtp.setSent(true);
+            this.otpStore.put(storeKey(email, PURPOSE_CUSTOMER_REGISTER), pendingOtp);
+        }
+    }
+
+    @Override
+    @Transactional
+    public ResUserCreateDTO verifyCustomerRegisterOtp(String email, String otp) {
+        String normalizedEmail = normalizeEmail(email);
+        PendingOtp pendingOtp = requireValidOtp(normalizedEmail, PURPOSE_CUSTOMER_REGISTER, otp.trim());
+        ReqCustomerRegisterDTO pendingCustomer = pendingOtp.getPendingCustomerRegistration();
+        if (pendingCustomer == null) {
+            throw new BadRequestException("Không tìm thấy thông tin đăng ký tài khoản");
+        }
+        this.otpStore.remove(storeKey(normalizedEmail, PURPOSE_CUSTOMER_REGISTER));
+        return this.userService.registerCustomer(pendingCustomer);
+    }
+
+    @Override
+    public void sendEmailChangeOtp(long userId, String newEmail) {
+        String normalizedEmail = normalizeEmail(newEmail);
+        if (this.userRepository.existsByEmailForUpdate(userId, normalizedEmail)) {
+            throw new BadRequestException("Email " + normalizedEmail + " đã được sử dụng!");
+        }
+        String scopedEmail = userId + ":" + normalizedEmail;
+        PendingOtp pendingOtp = createPendingOtp(scopedEmail, PURPOSE_CHANGE_EMAIL);
+        if (!pendingOtp.isSent()) {
+            sendOtpEmail(normalizedEmail, pendingOtp.getCode(), "Xác thực đổi email tài khoản CMS",
+                    "Mã xác thực đổi email của bạn là: " + pendingOtp.getCode());
+            pendingOtp.setSent(true);
+            this.otpStore.put(storeKey(scopedEmail, PURPOSE_CHANGE_EMAIL), pendingOtp);
+        }
+    }
+
+    @Override
+    @Transactional
+    public User verifyEmailChangeOtp(long userId, String newEmail, String otp) {
+        String normalizedEmail = normalizeEmail(newEmail);
+        String scopedEmail = userId + ":" + normalizedEmail;
+        requireValidOtp(scopedEmail, PURPOSE_CHANGE_EMAIL, otp.trim());
+        User updatedUser = this.userService.updateMyEmail(userId, normalizedEmail);
+        this.otpStore.remove(storeKey(scopedEmail, PURPOSE_CHANGE_EMAIL));
+        return updatedUser;
     }
 
     @Override
@@ -284,6 +361,7 @@ public class AuthOtpServiceImpl implements AuthOtpService {
         private int attempts;
         private boolean sent;
         private ReqUserCreateDTO pendingRegistration;
+        private ReqCustomerRegisterDTO pendingCustomerRegistration;
         private String resetToken;
         private Instant resetTokenExpiresAt;
 

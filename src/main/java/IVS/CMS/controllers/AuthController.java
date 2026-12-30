@@ -17,15 +17,21 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import IVS.CMS.domain.User;
 import IVS.CMS.security.RequestMetadataResolver;
+import IVS.CMS.security.SecurityService;
 import IVS.CMS.services.AuthOtpService;
 import IVS.CMS.services.AuthService;
+import IVS.CMS.services.AuthTokenService;
 import IVS.CMS.services.CaptchaService;
 import IVS.CMS.services.MfaService;
 import IVS.CMS.services.SessionEventService;
 import IVS.CMS.services.SessionManagementService;
 import IVS.CMS.services.UserService;
+import IVS.CMS.services.dto.request.ReqChangeEmailVerifyDTO;
 import IVS.CMS.services.dto.request.ReqChangePasswordDTO;
+import IVS.CMS.services.dto.request.ReqCustomerRegisterDTO;
+import IVS.CMS.services.dto.request.ReqCustomerVerifyRegisterDTO;
 import IVS.CMS.services.dto.request.ReqEmailDTO;
 import IVS.CMS.services.dto.request.ReqLoginDTO;
 import IVS.CMS.services.dto.request.ReqOAuthExchangeDTO;
@@ -33,7 +39,9 @@ import IVS.CMS.services.dto.request.ReqResetPasswordWithOtpDTO;
 import IVS.CMS.services.dto.request.ReqVerifyOtpDTO;
 import IVS.CMS.services.dto.response.ResLoginDTO;
 import IVS.CMS.services.dto.response.ResOtpVerifyDTO;
+import IVS.CMS.services.dto.response.ResUserCreateDTO;
 import IVS.CMS.services.dto.security.MfaDTOs;
+import IVS.CMS.services.error.BadRequestException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -43,6 +51,7 @@ import jakarta.validation.Valid;
 public class AuthController {
 
     private final AuthService authService;
+    private final AuthTokenService authTokenService;
     private final UserService userService;
     private final AuthOtpService authOtpService;
     private final SessionEventService sessionEventService;
@@ -52,6 +61,7 @@ public class AuthController {
 
     public AuthController(
             AuthService authService,
+            AuthTokenService authTokenService,
             UserService userService,
             AuthOtpService authOtpService,
             SessionEventService sessionEventService,
@@ -59,6 +69,7 @@ public class AuthController {
             MfaService mfaService,
             SessionManagementService sessionManagementService) {
         this.authService = authService;
+        this.authTokenService = authTokenService;
         this.userService = userService;
         this.authOtpService = authOtpService;
         this.sessionEventService = sessionEventService;
@@ -219,6 +230,40 @@ public class AuthController {
     public ResponseEntity<Void> resetForgotPassword(@Valid @RequestBody ReqResetPasswordWithOtpDTO req) {
         this.authOtpService.resetPassword(req);
         return ResponseEntity.ok().build();
+    }
+
+    @PostMapping("/auth/customer/register/request-otp")
+    public ResponseEntity<Void> requestCustomerRegisterOtp(@Valid @RequestBody ReqCustomerRegisterDTO req) {
+        this.authOtpService.sendCustomerRegisterOtp(req);
+        return ResponseEntity.ok().build();
+    }
+
+    @PostMapping("/auth/customer/register/verify-otp")
+    public ResponseEntity<ResUserCreateDTO> verifyCustomerRegisterOtp(
+            @Valid @RequestBody ReqCustomerVerifyRegisterDTO req) {
+        return ResponseEntity.status(org.springframework.http.HttpStatus.CREATED)
+                .body(this.authOtpService.verifyCustomerRegisterOtp(req.getEmail(), req.getOtp()));
+    }
+
+    @PostMapping("/auth/change-email/request-otp")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<Void> requestEmailChangeOtp(@Valid @RequestBody ReqEmailDTO req) {
+        long currentUserId = SecurityService.getCurrentUserId()
+                .orElseThrow(() -> new BadRequestException("Bạn chưa đăng nhập"));
+        this.authOtpService.sendEmailChangeOtp(currentUserId, req.getEmail());
+        return ResponseEntity.ok().build();
+    }
+
+    @PutMapping("/auth/change-email/verify")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<ResLoginDTO> verifyEmailChangeOtp(
+            @Valid @RequestBody ReqChangeEmailVerifyDTO req,
+            HttpServletRequest request,
+            HttpServletResponse response) {
+        long currentUserId = SecurityService.getCurrentUserId()
+                .orElseThrow(() -> new BadRequestException("Bạn chưa đăng nhập"));
+        User updatedUser = this.authOtpService.verifyEmailChangeOtp(currentUserId, req.getNewEmail(), req.getOtp());
+        return ResponseEntity.ok(this.authTokenService.issueTokens(updatedUser, request, response, null));
     }
 
     private String resolveClientIp(HttpServletRequest request) {
