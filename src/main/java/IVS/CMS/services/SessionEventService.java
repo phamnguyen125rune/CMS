@@ -90,9 +90,12 @@ public class SessionEventService {
         emitters.forEach(emitter -> {
             try {
                 emitter.send(SseEmitter.event().name(eventName).data(payload));
-            } catch (IOException ignored) {
+            } catch (IOException | RuntimeException ignored) {
             } finally {
-                emitter.complete();
+                try {
+                    emitter.complete();
+                } catch (RuntimeException ignored) {
+                }
             }
         });
     }

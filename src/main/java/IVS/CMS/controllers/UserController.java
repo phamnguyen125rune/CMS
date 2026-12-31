@@ -18,9 +18,12 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import IVS.CMS.services.UserService;
+import IVS.CMS.services.dto.request.ReqIdsDTO;
 import IVS.CMS.services.dto.request.ReqUpdateProfileDTO;
+import IVS.CMS.services.dto.request.ReqUserBulkStatusDTO;
 import IVS.CMS.services.dto.request.ReqUserCreateDTO;
 import IVS.CMS.services.dto.request.ReqUserUpdateDTO;
+import IVS.CMS.services.dto.response.RestResponse;
 import IVS.CMS.services.dto.response.ResUserCreateDTO;
 import IVS.CMS.services.dto.response.ResUserDTO;
 import IVS.CMS.services.dto.response.ResultPaginationDTO;
@@ -83,25 +86,25 @@ public class UserController {
         return ResponseEntity.ok(this.userService.findAll(pages, pageSize));
     }
 
-    @DeleteMapping("/{id}")
+    @DeleteMapping
     @PreAuthorize("@permissionService.hasPermission('user', 'DELETE')")
-    public ResponseEntity<Void> deleteUser(@PathVariable("id") Long id) {
-        this.userService.softDeleteUser(id);
-        return ResponseEntity.ok().build();
+    public ResponseEntity<RestResponse<Map<String, Object>>> deleteUsers(@Valid @RequestBody ReqIdsDTO req) {
+        List<Long> affectedIds = this.userService.softDeleteUsers(req.getIds());
+        return ResponseEntity.ok(buildBulkResponse("Đã chuyển tài khoản vào danh sách đã xóa", affectedIds));
     }
 
-    @DeleteMapping("/{id}/hard")
+    @DeleteMapping("/hard")
     @PreAuthorize("@permissionService.hasPermission('user', 'DELETE')")
-    public ResponseEntity<Void> hardDeleteUser(@PathVariable("id") Long id) {
-        this.userService.hardDeleteUser(id);
-        return ResponseEntity.ok().build();
+    public ResponseEntity<RestResponse<Map<String, Object>>> hardDeleteUsers(@Valid @RequestBody ReqIdsDTO req) {
+        List<Long> affectedIds = this.userService.hardDeleteUsers(req.getIds());
+        return ResponseEntity.ok(buildBulkResponse("Đã xóa vĩnh viễn tài khoản", affectedIds));
     }
 
-    @PutMapping("/{id}/restore")
+    @PutMapping("/restore")
     @PreAuthorize("@permissionService.hasPermission('user', 'UPDATE')")
-    public ResponseEntity<Void> restoreUser(@PathVariable("id") Long id) {
-        this.userService.restoreUser(id);
-        return ResponseEntity.ok().build();
+    public ResponseEntity<RestResponse<Map<String, Object>>> restoreUsers(@Valid @RequestBody ReqIdsDTO req) {
+        List<Long> affectedIds = this.userService.restoreUsers(req.getIds());
+        return ResponseEntity.ok(buildBulkResponse("Khôi phục tài khoản thành công", affectedIds));
     }
 
     @GetMapping("/deleted")
@@ -110,18 +113,26 @@ public class UserController {
         return ResponseEntity.ok(this.userService.getDeletedUsers());
     }
 
-    @PutMapping("/{id}/status")
+    @PutMapping("/status")
     @PreAuthorize("@permissionService.hasPermission('user', 'UPDATE')")
-    public ResponseEntity<Void> toggleStatus(@PathVariable("id") long id, @RequestBody Map<String, String> body) {
-        this.userService.toggleUserStatus(id, body.get("status"));
-        return ResponseEntity.ok().build();
+    public ResponseEntity<RestResponse<Map<String, Object>>> toggleStatus(@Valid @RequestBody ReqUserBulkStatusDTO req) {
+        List<Long> affectedIds = this.userService.toggleUsersStatus(req.getIds(), req.getStatus());
+        return ResponseEntity.ok(buildBulkResponse("Cập nhật trạng thái thành công", affectedIds));
     }
 
-    @PutMapping("/{id}/reset-password")
+    @PutMapping("/reset-password")
     @PreAuthorize("@permissionService.hasPermission('user', 'UPDATE')")
-    public ResponseEntity<Void> resetPassword(@PathVariable("id") long id) {
-        this.userService.resetUserPassword(id);
-        return ResponseEntity.ok().build();
+    public ResponseEntity<RestResponse<Map<String, Object>>> resetPassword(@Valid @RequestBody ReqIdsDTO req) {
+        List<Long> affectedIds = this.userService.resetUsersPassword(req.getIds());
+        return ResponseEntity.ok(buildBulkResponse("Đặt lại mật khẩu thành công", affectedIds));
+    }
+
+    private RestResponse<Map<String, Object>> buildBulkResponse(String message, List<Long> affectedIds) {
+        RestResponse<Map<String, Object>> response = new RestResponse<>();
+        response.setStatusCode(HttpStatus.OK.value());
+        response.setMessage(message);
+        response.setData(Map.of("affectedCount", affectedIds.size(), "ids", affectedIds));
+        return response;
     }
 
     @PostMapping("/avatar")

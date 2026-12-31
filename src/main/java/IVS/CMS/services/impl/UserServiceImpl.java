@@ -1,12 +1,17 @@
 package IVS.CMS.services.impl;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import IVS.CMS.config.LoginSecurityConfig;
@@ -44,6 +49,7 @@ public class UserServiceImpl implements UserService {
     private static final String STATUS_ACTIVE = "ACTIVE";
     private static final String STATUS_LOCKED = "LOCKED";
     private static final long DEFAULT_USER_ROLE_ID = 0L;
+    private static final int MAX_BULK_IDS = 100;
 
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
@@ -322,87 +328,128 @@ public class UserServiceImpl implements UserService {
 
     @Override
     @Transactional
-    public void softDeleteUser(Long id) {
-        User targetUser = this.userRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng"));
+    public List<Long> softDeleteUsers(List<Long> ids) {
+        List<Long> uniqueIds = normalizeBulkIds(ids);
+        List<User> targetUsers = this.userRepository.findByIds(uniqueIds);
+        if (targetUsers.size() != uniqueIds.size()) {
+            throw new ResourceNotFoundException("Một hoặc nhiều tài khoản không tồn tại hoặc đã bị xóa");
+        }
         User currentUser = getCurrentAuthenticatedUser();
 
-        assertDeleteAllowed(
-                currentUser,
-                targetUser,
-                "Không thể xóa tài khoản đang đăng nhập",
-                "Không thể xóa tài khoản SUPER_ADMIN");
+        for (User targetUser : targetUsers) {
+            assertDeleteAllowed(
+                    currentUser,
+                    targetUser,
+                    "Không thể xóa tài khoản đang đăng nhập",
+                    "Không thể xóa tài khoản quản trị viên hệ thống");
+            if (Boolean.TRUE.equals(targetUser.getIsSystem())) {
+                throw new ForbiddenException("Không thể xóa tài khoản hệ thống");
+            }
+        }
 
-        int affectedRows = this.userRepository.softDelete(
-                targetUser.getUserId(),
+        int affectedRows = this.userRepository.softDeleteByIds(
+                uniqueIds,
                 currentUser.getUserId(),
                 LocalDateTime.now());
-
-        if (affectedRows != 1) {
-            throw new ForbiddenException("Không thể xóa tài khoản này");
+        if (affectedRows != uniqueIds.size()) {
+            throw new ForbiddenException("Không thể xóa các tài khoản đã chọn");
         }
-        this.refreshTokenRepository.deleteByUserId(targetUser.getUserId());
-        this.sessionEventService.notifyAccountLocked(targetUser.getUserId());
 
+        this.refreshTokenRepository.deleteByUserIds(uniqueIds);
+        notifyAccountsLockedAfterCommit(uniqueIds);
+
+        List<Long> orderedIds = targetUsers.stream().map(User::getUserId).toList();
+        List<String> orderedEmails = targetUsers.stream().map(User::getEmail).toList();
         this.eventPublisher.publishEvent(new IVS.CMS.audit.events.AuditLogEvent(
                 currentUser.getUserId(),
                 "USER",
-                id,
+                orderedIds.size() == 1 ? orderedIds.get(0) : 0L,
                 "SOFT_DELETE",
-                java.util.Map.of("userId", id, "email", targetUser.getEmail()),
-                java.util.Map.of("userId", id, "message", "Đã chuyển tài khoản vào thùng rác"),
+                Map.of("userIds", orderedIds, "emails", orderedEmails, "count", orderedIds.size()),
+                Map.of("userIds", orderedIds, "emails", orderedEmails, "count", orderedIds.size(), "message", "Đã chuyển tài khoản vào thùng rác"),
                 200
         ));
+        return orderedIds;
     }
 
     @Override
     @Transactional
-    public void hardDeleteUser(Long id) {
-        User targetUser = this.userRepository.findByIdIncludeDeleted(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng"));
+    public List<Long> hardDeleteUsers(List<Long> ids) {
+        List<Long> uniqueIds = normalizeBulkIds(ids);
+        List<User> targetUsers = this.userRepository.findByIdsIncludeDeleted(uniqueIds);
+        if (targetUsers.size() != uniqueIds.size()) {
+            throw new ResourceNotFoundException("Một hoặc nhiều tài khoản không tồn tại");
+        }
         User currentUser = getCurrentAuthenticatedUser();
 
-        assertDeleteAllowed(
-                currentUser,
-                targetUser,
-                "Không thể xóa vĩnh viễn tài khoản đang đăng nhập",
-                "Không thể xóa vĩnh viễn tài khoản SUPER_ADMIN");
-
-        int affectedRows = this.userRepository.hardDelete(targetUser.getUserId(), currentUser.getUserId());
-        if (affectedRows != 1) {
-            throw new ForbiddenException("Không thể xóa vĩnh viễn tài khoản này");
+        for (User targetUser : targetUsers) {
+            if (targetUser.getDeletedAt() == null) {
+                throw new BadRequestException("Chỉ có thể xóa vĩnh viễn tài khoản đã nằm trong danh sách đã xóa");
+            }
+            assertDeleteAllowed(
+                    currentUser,
+                    targetUser,
+                    "Không thể xóa vĩnh viễn tài khoản đang đăng nhập",
+                    "Không thể xóa vĩnh viễn tài khoản quản trị viên hệ thống");
+            if (Boolean.TRUE.equals(targetUser.getIsSystem())) {
+                throw new ForbiddenException("Không thể xóa vĩnh viễn tài khoản hệ thống");
+            }
         }
-        this.refreshTokenRepository.deleteByUserId(targetUser.getUserId());
-        this.sessionEventService.notifyAccountLocked(targetUser.getUserId());
 
+        int affectedRows = this.userRepository.hardDeleteByIds(uniqueIds, currentUser.getUserId());
+        if (affectedRows != uniqueIds.size()) {
+            throw new ForbiddenException("Không thể xóa vĩnh viễn các tài khoản đã chọn");
+        }
+
+        // refresh_tokens.user_id has ON DELETE CASCADE; no redundant delete round-trip needed.
+        notifyAccountsLockedAfterCommit(uniqueIds);
+
+        List<Long> orderedIds = targetUsers.stream().map(User::getUserId).toList();
+        List<String> orderedEmails = targetUsers.stream().map(User::getEmail).toList();
         this.eventPublisher.publishEvent(new IVS.CMS.audit.events.AuditLogEvent(
                 currentUser.getUserId(),
                 "USER",
-                id,
+                orderedIds.size() == 1 ? orderedIds.get(0) : 0L,
                 "HARD_DELETE",
-                java.util.Map.of("userId", id, "email", targetUser.getEmail()),
-                java.util.Map.of("userId", id, "message", "Đã xóa vĩnh viễn tài khoản"),
+                Map.of("userIds", orderedIds, "emails", orderedEmails, "count", orderedIds.size()),
+                Map.of("userIds", orderedIds, "emails", orderedEmails, "count", orderedIds.size(), "message", "Đã xóa vĩnh viễn tài khoản"),
                 200
         ));
+        return orderedIds;
     }
 
     @Override
     @Transactional
-    public void restoreUser(Long id) {
-        User user = this.userRepository.findByIdIncludeDeleted(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng"));
-        long currentUserId = SecurityService.getCurrentUserId().orElse(0L);
-        this.userRepository.restore(user.getUserId(), currentUserId, LocalDateTime.now());
+    public List<Long> restoreUsers(List<Long> ids) {
+        List<Long> uniqueIds = normalizeBulkIds(ids);
+        List<User> targetUsers = this.userRepository.findByIdsIncludeDeleted(uniqueIds);
+        if (targetUsers.size() != uniqueIds.size()) {
+            throw new ResourceNotFoundException("Một hoặc nhiều tài khoản không tồn tại");
+        }
+        User currentUser = getCurrentAuthenticatedUser();
+        for (User targetUser : targetUsers) {
+            if (targetUser.getDeletedAt() == null) {
+                throw new BadRequestException("Một hoặc nhiều tài khoản không nằm trong danh sách đã xóa");
+            }
+        }
 
+        int affectedRows = this.userRepository.restoreByIds(uniqueIds, currentUser.getUserId(), LocalDateTime.now());
+        if (affectedRows != uniqueIds.size()) {
+            throw new BadRequestException("Không thể khôi phục các tài khoản đã chọn");
+        }
+
+        List<Long> orderedIds = targetUsers.stream().map(User::getUserId).toList();
+        List<String> orderedEmails = targetUsers.stream().map(User::getEmail).toList();
         this.eventPublisher.publishEvent(new IVS.CMS.audit.events.AuditLogEvent(
-                currentUserId,
+                currentUser.getUserId(),
                 "USER",
-                id,
+                orderedIds.size() == 1 ? orderedIds.get(0) : 0L,
                 "RESTORE",
-                java.util.Map.of("userId", id, "email", user.getEmail()),
-                java.util.Map.of("userId", id, "message", "Đã khôi phục tài khoản"),
+                Map.of("userIds", orderedIds, "emails", orderedEmails, "count", orderedIds.size()),
+                Map.of("userIds", orderedIds, "emails", orderedEmails, "count", orderedIds.size(), "message", "Đã khôi phục tài khoản"),
                 200
         ));
+        return orderedIds;
     }
 
     @Override
@@ -414,67 +461,102 @@ public class UserServiceImpl implements UserService {
 
     @Override
     @Transactional
-    public void toggleUserStatus(long id, String status) {
+    public List<Long> toggleUsersStatus(List<Long> ids, String status) {
+        List<Long> uniqueIds = normalizeBulkIds(ids);
         String normalizedStatus = normalizeStatus(status);
-        User user = this.userRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("User không tồn tại"));
-
-        if (STATUS_LOCKED.equals(normalizedStatus)) {
-            assertNotSelf(user, "Không thể khóa tài khoản đang đăng nhập");
-            assertNotSuperAdmin(user, "Không thể khóa tài khoản SUPER_ADMIN");
+        List<User> targetUsers = this.userRepository.findByIds(uniqueIds);
+        if (targetUsers.size() != uniqueIds.size()) {
+            throw new ResourceNotFoundException("Một hoặc nhiều tài khoản không tồn tại hoặc đã bị xóa");
         }
+        User currentUser = getCurrentAuthenticatedUser();
 
-        long currentUserId = SecurityService.getCurrentUserId().orElse(0L);
         boolean isActive = !STATUS_LOCKED.equals(normalizedStatus);
-        this.userRepository.updateStatus(id, isActive, currentUserId, LocalDateTime.now());
         if (!isActive) {
-            this.refreshTokenRepository.deleteByUserId(id);
-            this.sessionEventService.notifyAccountLocked(id);
+            for (User targetUser : targetUsers) {
+                assertSecurityActionAllowed(
+                        currentUser,
+                        targetUser,
+                        "Không thể khóa tài khoản đang đăng nhập",
+                        "Không thể khóa tài khoản quản trị viên hệ thống",
+                        "Không thể khóa tài khoản hệ thống");
+            }
         }
 
+        int affectedRows = this.userRepository.updateStatusByIds(uniqueIds, isActive, currentUser.getUserId(), LocalDateTime.now());
+        if (affectedRows != uniqueIds.size()) {
+            throw new ForbiddenException("Không thể cập nhật trạng thái các tài khoản đã chọn");
+        }
+
+        if (!isActive) {
+            this.refreshTokenRepository.deleteByUserIds(uniqueIds);
+            notifyAccountsLockedAfterCommit(uniqueIds);
+        }
+
+        List<Long> orderedIds = targetUsers.stream().map(User::getUserId).toList();
+        List<String> orderedEmails = targetUsers.stream().map(User::getEmail).toList();
         this.eventPublisher.publishEvent(new IVS.CMS.audit.events.AuditLogEvent(
-                currentUserId,
+                currentUser.getUserId(),
                 "USER",
-                id,
+                orderedIds.size() == 1 ? orderedIds.get(0) : 0L,
                 "TOGGLE_STATUS",
-                java.util.Map.of("status", status),
-                java.util.Map.of(
-                        "userId", id,
-                        "email", user.getEmail(),
+                Map.of("userIds", orderedIds, "emails", orderedEmails, "status", normalizedStatus, "count", orderedIds.size()),
+                Map.of(
+                        "userIds", orderedIds,
+                        "emails", orderedEmails,
+                        "count", orderedIds.size(),
                         "isActive", isActive,
                         "status", normalizedStatus,
                         "message", "Thay đổi trạng thái tài khoản thành công"
                 ),
                 200
         ));
+        return orderedIds;
     }
 
     @Override
     @Transactional
-    public void resetUserPassword(long id) {
-        User user = this.userRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng"));
+    public List<Long> resetUsersPassword(List<Long> ids) {
+        List<Long> uniqueIds = normalizeBulkIds(ids);
+        List<User> targetUsers = this.userRepository.findByIds(uniqueIds);
+        if (targetUsers.size() != uniqueIds.size()) {
+            throw new ResourceNotFoundException("Một hoặc nhiều tài khoản không tồn tại hoặc đã bị xóa");
+        }
+        User currentUser = getCurrentAuthenticatedUser();
 
-        assertNotSelf(user, "Không thể reset mật khẩu tài khoản đang đăng nhập");
-        assertNotSuperAdmin(user, "Không thể reset mật khẩu tài khoản SUPER_ADMIN");
+        for (User targetUser : targetUsers) {
+            assertSecurityActionAllowed(
+                    currentUser,
+                    targetUser,
+                    "Không thể reset mật khẩu tài khoản đang đăng nhập",
+                    "Không thể reset mật khẩu tài khoản quản trị viên hệ thống",
+                    "Không thể reset mật khẩu tài khoản hệ thống");
+        }
 
-        long currentUserId = SecurityService.getCurrentUserId().orElse(0L);
         String defaultPassword = loginSecurityConfig.getDefaultResetPassword();
-        this.userRepository.updatePassword(user.getUserId(), this.passwordEncoder.encode(defaultPassword),
-                currentUserId, LocalDateTime.now());
-        this.userRepository.clearLoginFailures(user.getUserId());
-        this.refreshTokenRepository.deleteByUserId(user.getUserId());
-        this.sessionEventService.notifyPasswordReset(user.getUserId());
+        if (isBlank(defaultPassword)) {
+            throw new BadRequestException("Chưa cấu hình mật khẩu mặc định của hệ thống");
+        }
+        String encodedPassword = this.passwordEncoder.encode(defaultPassword);
+        int affectedRows = this.userRepository.updatePasswordAndClearFailuresByIds(uniqueIds, encodedPassword,
+                currentUser.getUserId(), LocalDateTime.now());
+        if (affectedRows != uniqueIds.size()) {
+            throw new ForbiddenException("Không thể đặt lại mật khẩu cho các tài khoản đã chọn");
+        }
+        this.refreshTokenRepository.deleteByUserIds(uniqueIds);
+        notifyPasswordResetAfterCommit(uniqueIds);
 
+        List<Long> orderedIds = targetUsers.stream().map(User::getUserId).toList();
+        List<String> orderedEmails = targetUsers.stream().map(User::getEmail).toList();
         this.eventPublisher.publishEvent(new IVS.CMS.audit.events.AuditLogEvent(
-                currentUserId,
+                currentUser.getUserId(),
                 "USER",
-                id,
+                orderedIds.size() == 1 ? orderedIds.get(0) : 0L,
                 "RESET_PASSWORD",
-                null,
-                java.util.Map.of("userId", id, "email", user.getEmail(), "message", "Đã đặt lại mật khẩu về mặc định"),
+                Map.of("userIds", orderedIds, "emails", orderedEmails, "count", orderedIds.size()),
+                Map.of("userIds", orderedIds, "emails", orderedEmails, "count", orderedIds.size(), "message", "Đã đặt lại mật khẩu về mặc định"),
                 200
         ));
+        return orderedIds;
     }
 
     @Override
@@ -713,30 +795,62 @@ public class UserServiceImpl implements UserService {
         }
     }
 
+    private List<Long> normalizeBulkIds(List<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            throw new BadRequestException("Danh sách ID không được để trống");
+        }
+        if (ids.size() > MAX_BULK_IDS) {
+            throw new BadRequestException("Chỉ được thao tác tối đa " + MAX_BULK_IDS + " mục mỗi lần");
+        }
+        LinkedHashSet<Long> unique = new LinkedHashSet<>();
+        for (Long id : ids) {
+            if (id == null || id <= 0) {
+                throw new BadRequestException("ID người dùng không hợp lệ");
+            }
+            unique.add(id);
+        }
+        return new ArrayList<>(unique);
+    }
+
+    private void notifyAccountsLockedAfterCommit(List<Long> userIds) {
+        runAfterCommit(() -> userIds.forEach(sessionEventService::notifyAccountLocked));
+    }
+
+    private void notifyPasswordResetAfterCommit(List<Long> userIds) {
+        runAfterCommit(() -> userIds.forEach(sessionEventService::notifyPasswordReset));
+    }
+
+    private void runAfterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+        } else {
+            action.run();
+        }
+    }
+
+    private void assertSecurityActionAllowed(
+            User currentUser,
+            User targetUser,
+            String selfMessage,
+            String protectedRoleMessage,
+            String systemUserMessage) {
+        assertDeleteAllowed(currentUser, targetUser, selfMessage, protectedRoleMessage);
+        if (Boolean.TRUE.equals(targetUser.getIsSystem())) {
+            throw new ForbiddenException(systemUserMessage);
+        }
+    }
+
     private boolean isSuperAdminUser(User user) {
         if (user == null || user.getRoleId() == null || user.getRoleId() <= 0) {
             return false;
         }
-        Role role = this.roleRepository.findById(user.getRoleId());
+        Role role = user.getRole() != null ? user.getRole() : this.roleRepository.findById(user.getRoleId());
         return isSuperAdminRole(role);
-    }
-
-    private void assertNotSelf(User targetUser, String message) {
-        String currentEmail = SecurityService.getCurrentUserLogin().orElse(null);
-        if (currentEmail != null && targetUser.getEmail() != null
-                && currentEmail.equalsIgnoreCase(targetUser.getEmail())) {
-            throw new BadRequestException(message);
-        }
-    }
-
-    private void assertNotSuperAdmin(User targetUser, String message) {
-        if (targetUser.getRoleId() == null || targetUser.getRoleId() <= 0) {
-            return;
-        }
-        Role role = this.roleRepository.findById(targetUser.getRoleId());
-        if (isSuperAdminRole(role)) {
-            throw new BadRequestException(message);
-        }
     }
 
     private boolean isSuperAdminRole(Role role) {
