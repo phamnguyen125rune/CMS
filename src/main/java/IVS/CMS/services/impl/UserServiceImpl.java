@@ -22,7 +22,9 @@ import IVS.CMS.services.FileUploadService;
 import IVS.CMS.services.PasswordPolicyService;
 import IVS.CMS.services.SessionEventService;
 import IVS.CMS.services.UserService;
+import IVS.CMS.domain.constants.GenderEnum;
 import IVS.CMS.services.dto.request.ReqChangePasswordDTO;
+import IVS.CMS.services.dto.request.ReqCustomerRegisterDTO;
 import IVS.CMS.services.dto.request.ReqUpdateProfileDTO;
 import IVS.CMS.services.dto.request.ReqUserCreateDTO;
 import IVS.CMS.services.dto.request.ReqUserUpdateDTO;
@@ -199,6 +201,9 @@ public class UserServiceImpl implements UserService {
         if (user == null) {
             throw new ResourceNotFoundException("Không tìm thấy người dùng hiện tại");
         }
+        if (isBlank(user.getPasswordHash())) {
+            throw new BadRequestException("Tài khoản Google chưa có mật khẩu. Vui lòng dùng Quên mật khẩu để tạo mật khẩu.");
+        }
         if (!this.passwordEncoder.matches(req.getOldPassword(), user.getPasswordHash())) {
             throw new BadRequestException("Mật khẩu cũ không chính xác");
         }
@@ -259,6 +264,60 @@ public class UserServiceImpl implements UserService {
 
         User savedUser = this.userRepository.save(user);
         return this.userMapper.userToResCreateDTO(savedUser);
+    }
+
+    @Override
+    @Transactional
+    public synchronized ResUserCreateDTO registerCustomer(ReqCustomerRegisterDTO req) {
+        String normalizedEmail = normalizeEmail(req.getEmail());
+        String normalizedPhone = isBlank(req.getPhoneNumber()) ? null : req.getPhoneNumber().trim();
+
+        if (this.userRepository.existsByEmail(normalizedEmail)) {
+            throw new BadRequestException("Email " + normalizedEmail + " đã tồn tại!");
+        }
+        if (normalizedPhone != null && this.userRepository.existsByPhoneNumber(normalizedPhone)) {
+            throw new BadRequestException("Số điện thoại " + normalizedPhone + " đã được sử dụng!");
+        }
+
+        this.passwordPolicyService.validate(req.getPassword());
+
+        Role customerRole = resolveCustomerRole();
+        User user = new User();
+        user.setEmployeeCode(null);
+        user.setFullName(req.getFullName().trim());
+        user.setEmail(normalizedEmail);
+        user.setPasswordHash(this.passwordEncoder.encode(req.getPassword()));
+        user.setPhoneNumber(normalizedPhone);
+        user.setDateOfBirth(req.getDateOfBirth());
+        user.setGender(GenderEnum.OTHERS);
+        user.setRoleId(customerRole.getRoleId());
+        user.setRole(customerRole);
+        user.setIsActive(true);
+        user.setIsSystem(false);
+        user.setFailedLoginAttempts(0);
+        user.setLockCount(0);
+        user.setLockedUntil(null);
+
+        LocalDateTime now = LocalDateTime.now();
+        user.setCreatedAt(now);
+        user.setUpdatedAt(now);
+
+        User savedUser = this.userRepository.save(user);
+        savedUser = this.userRepository.findById(savedUser.getUserId()).orElse(savedUser);
+        return this.userMapper.userToResCreateDTO(savedUser);
+    }
+
+    @Override
+    @Transactional
+    public User updateMyEmail(long userId, String newEmail) {
+        String normalizedEmail = normalizeEmail(newEmail);
+        User user = this.userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng hiện tại"));
+        if (this.userRepository.existsByEmailForUpdate(userId, normalizedEmail)) {
+            throw new BadRequestException("Email " + normalizedEmail + " đã được sử dụng!");
+        }
+        this.userRepository.updateEmail(userId, normalizedEmail, userId, LocalDateTime.now());
+        return this.userRepository.findById(userId).orElse(user);
     }
 
     @Override
@@ -545,10 +604,14 @@ public class UserServiceImpl implements UserService {
         if (user == null) {
             throw new ResourceNotFoundException("Không tìm thấy người dùng hiện tại");
         }
-        user.setFullName(req.getFullname());
-        user.setPhoneNumber(req.getPhone());
-        user.setAddress(req.getAddress());
-        user.setGender(req.getGender());
+        user.setFullName(req.getFullname().trim());
+        String normalizedPhone = isBlank(req.getPhone()) ? null : req.getPhone().trim();
+        if (normalizedPhone != null && this.userRepository.existsByPhoneNumberForUpdate(user.getUserId(), normalizedPhone)) {
+            throw new BadRequestException("Số điện thoại " + normalizedPhone + " đã được sử dụng!");
+        }
+        user.setPhoneNumber(normalizedPhone);
+        user.setAddress(isBlank(req.getAddress()) ? null : req.getAddress().trim());
+        user.setGender(req.getGender() != null ? req.getGender() : (user.getGender() != null ? user.getGender() : GenderEnum.OTHERS));
         user.setDateOfBirth(req.getDateOfBirth());
         user.setUpdatedAt(LocalDateTime.now());
         user.setUpdatedBy(SecurityService.getCurrentUserId().orElse(null));
@@ -616,6 +679,18 @@ public class UserServiceImpl implements UserService {
             throw new ResourceNotFoundException("Role NORMAL_USER không tồn tại");
         }
         user.setRoleId(normalUserRole.getRoleId());
+    }
+
+    private Role resolveCustomerRole() {
+        Role customerRole = this.roleRepository.findByRoleName("Customer");
+        if (customerRole != null && Boolean.TRUE.equals(customerRole.getIsActive())) {
+            return customerRole;
+        }
+        Role fallbackRole = this.roleRepository.findById(2L);
+        if (fallbackRole != null && Boolean.TRUE.equals(fallbackRole.getIsActive())) {
+            return fallbackRole;
+        }
+        throw new ResourceNotFoundException("Role Customer không tồn tại hoặc đang bị khóa");
     }
 
     private User getCurrentAuthenticatedUser() {

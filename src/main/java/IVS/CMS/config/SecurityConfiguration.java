@@ -39,7 +39,9 @@ public class SecurityConfiguration {
                         "/login/oauth2/**",
                         "/api/v1/auth/forgot-password/request-otp",
                         "/api/v1/auth/forgot-password/verify-otp",
-                        "/api/v1/auth/forgot-password/reset"
+                        "/api/v1/auth/forgot-password/reset",
+                        "/api/v1/auth/customer/register/request-otp",
+                        "/api/v1/auth/customer/register/verify-otp"
         };
 
         private final String[] openApiEndpoints = {
@@ -73,7 +75,10 @@ public class SecurityConfiguration {
                                                 if (openApiEnabled) {
                                                         authz.requestMatchers(openApiEndpoints).permitAll();
                                                 }
-                                                authz.requestMatchers(HttpMethod.POST, "/api/v1/form-details").permitAll()
+                                                authz.requestMatchers(HttpMethod.POST,
+                                                                                "/api/v1/form-details",
+                                                                                "/api/v1/job-applications")
+                                                                .permitAll()
                                                                 .requestMatchers(HttpMethod.GET,
                                                                                 "/api/v1/posts/public/**",
                                                                                 "/api/v1/posts/*/comments",
@@ -93,6 +98,7 @@ public class SecurityConfiguration {
                                                                                 "/api/v1/appearance/client",
                                                                                 "/api/v1/appearance/client/events",
                                                                                 "/api/v1/form-categories/**",
+                                                                                "/api/v1/job-application-categories/**",
                                                                                 "/api/v1/legal-pages/**",
                                                                                 "/api/v1/gmail/oauth/callback",
                                                                                 "/api/v1/security/public-policy")
