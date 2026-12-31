@@ -219,4 +219,13 @@ public class RefreshTokenRepositoryImpl implements RefreshTokenRepository {
         String sql = "DELETE FROM refresh_tokens WHERE user_id = :userId";
         jdbcTemplate.update(sql, new MapSqlParameterSource("userId", userId));
     }
+
+    @Override
+    public void deleteByUserIds(List<Long> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return;
+        }
+        String sql = "DELETE FROM refresh_tokens WHERE user_id IN (:userIds)";
+        jdbcTemplate.update(sql, new MapSqlParameterSource("userIds", userIds));
+    }
 }

@@ -269,55 +269,92 @@ public class UserRepositoryImpl implements UserRepository {
     }
 
     @Override
-    public int softDelete(long userId, long currentUserId, LocalDateTime deletedAt) {
+    public List<User> findByIds(List<Long> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return List.of();
+        }
         String sql = """
-                UPDATE users AS u
+                SELECT u.*, r.role_name, r.role_description, r.is_active AS role_is_active
+                FROM users u
+                LEFT JOIN roles r ON u.role_id = r.role_id
+                WHERE u.user_id IN (:userIds) AND u.deleted_at IS NULL
+                """;
+        return jdbcTemplate.query(sql, new MapSqlParameterSource("userIds", userIds), mapperDb);
+    }
+
+    @Override
+    public List<User> findByIdsIncludeDeleted(List<Long> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return List.of();
+        }
+        String sql = """
+                SELECT u.*, r.role_name, r.role_description, r.is_active AS role_is_active
+                FROM users u
+                LEFT JOIN roles r ON u.role_id = r.role_id
+                WHERE u.user_id IN (:userIds)
+                """;
+        return jdbcTemplate.query(sql, new MapSqlParameterSource("userIds", userIds), mapperDb);
+    }
+
+    @Override
+    public int softDeleteByIds(List<Long> userIds, long currentUserId, LocalDateTime deletedAt) {
+        if (userIds == null || userIds.isEmpty()) {
+            return 0;
+        }
+        String sql = """
+                UPDATE users
                 SET deleted_at = :deletedAt,
                     deleted_by = :currentUserId,
                     updated_at = :deletedAt,
                     updated_by = :currentUserId
-                WHERE u.user_id = :userId
-                    AND u.deleted_at IS NULL
-                    AND u.user_id <> :currentUserId
-                    AND u.is_system = FALSE
+                WHERE user_id IN (:userIds)
+                    AND deleted_at IS NULL
+                    AND user_id <> :currentUserId
+                    AND is_system = FALSE
                 """;
         MapSqlParameterSource params = new MapSqlParameterSource()
-                .addValue("userId", userId)
+                .addValue("userIds", userIds)
                 .addValue("currentUserId", currentUserId)
                 .addValue("deletedAt", deletedAt);
         return jdbcTemplate.update(sql, params);
     }
 
     @Override
-    public int hardDelete(long userId, long currentUserId) {
+    public int hardDeleteByIds(List<Long> userIds, long currentUserId) {
+        if (userIds == null || userIds.isEmpty()) {
+            return 0;
+        }
         String sql = """
                 DELETE FROM users
-                WHERE user_id = :userId
+                WHERE user_id IN (:userIds)
                   AND deleted_at IS NOT NULL
                   AND user_id <> :currentUserId
                   AND is_system = FALSE
                 """;
         MapSqlParameterSource params = new MapSqlParameterSource()
-                .addValue("userId", userId)
+                .addValue("userIds", userIds)
                 .addValue("currentUserId", currentUserId);
         return jdbcTemplate.update(sql, params);
     }
 
     @Override
-    public void restore(long userId, long currentUserId, LocalDateTime updatedAt) {
+    public int restoreByIds(List<Long> userIds, long currentUserId, LocalDateTime updatedAt) {
+        if (userIds == null || userIds.isEmpty()) {
+            return 0;
+        }
         String sql = """
                 UPDATE users
                 SET deleted_at = NULL,
                     deleted_by = NULL,
                     updated_at = :updatedAt,
                     updated_by = :currentUserId
-                WHERE user_id = :userId AND deleted_at IS NOT NULL
+                WHERE user_id IN (:userIds) AND deleted_at IS NOT NULL
                 """;
         MapSqlParameterSource params = new MapSqlParameterSource()
-                .addValue("userId", userId)
+                .addValue("userIds", userIds)
                 .addValue("currentUserId", currentUserId)
                 .addValue("updatedAt", updatedAt);
-        jdbcTemplate.update(sql, params);
+        return jdbcTemplate.update(sql, params);
     }
 
     @Override
@@ -333,20 +370,36 @@ public class UserRepositoryImpl implements UserRepository {
     }
 
     @Override
-    public void updateStatus(long userId, boolean isActive, Long updatedBy, LocalDateTime updatedAt) {
-        String sql = """
-                UPDATE users
-                SET is_active = :isActive,
-                    updated_at = :updatedAt,
-                    updated_by = :updatedBy
-                WHERE user_id = :userId AND deleted_at IS NULL
-                """;
+    public int updateStatusByIds(List<Long> userIds, boolean isActive, Long updatedBy, LocalDateTime updatedAt) {
+        if (userIds == null || userIds.isEmpty()) {
+            return 0;
+        }
+        String sql = isActive
+                ? """
+                        UPDATE users
+                        SET is_active = :isActive,
+                            failed_login_attempts = 0,
+                            locked_until = NULL,
+                            updated_at = :updatedAt,
+                            updated_by = :updatedBy
+                        WHERE user_id IN (:userIds) AND deleted_at IS NULL
+                        """
+                : """
+                        UPDATE users
+                        SET is_active = :isActive,
+                            updated_at = :updatedAt,
+                            updated_by = :updatedBy
+                        WHERE user_id IN (:userIds)
+                          AND deleted_at IS NULL
+                          AND user_id <> :updatedBy
+                          AND is_system = FALSE
+                        """;
         MapSqlParameterSource params = new MapSqlParameterSource()
-                .addValue("userId", userId)
+                .addValue("userIds", userIds)
                 .addValue("isActive", isActive)
                 .addValue("updatedBy", updatedBy)
                 .addValue("updatedAt", updatedAt);
-        jdbcTemplate.update(sql, params);
+        return jdbcTemplate.update(sql, params);
     }
 
     @Override
@@ -364,6 +417,31 @@ public class UserRepositoryImpl implements UserRepository {
                 .addValue("updatedBy", updatedBy)
                 .addValue("updatedAt", updatedAt);
         jdbcTemplate.update(sql, params);
+    }
+
+    @Override
+    public int updatePasswordAndClearFailuresByIds(List<Long> userIds, String passwordHash, Long updatedBy, LocalDateTime updatedAt) {
+        if (userIds == null || userIds.isEmpty()) {
+            return 0;
+        }
+        String sql = """
+                UPDATE users
+                SET password_hash = :passwordHash,
+                    failed_login_attempts = 0,
+                    locked_until = NULL,
+                    updated_at = :updatedAt,
+                    updated_by = :updatedBy
+                WHERE user_id IN (:userIds)
+                  AND deleted_at IS NULL
+                  AND user_id <> :updatedBy
+                  AND is_system = FALSE
+                """;
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("userIds", userIds)
+                .addValue("passwordHash", passwordHash)
+                .addValue("updatedBy", updatedBy)
+                .addValue("updatedAt", updatedAt);
+        return jdbcTemplate.update(sql, params);
     }
 
     @Override
