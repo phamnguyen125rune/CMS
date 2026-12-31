@@ -137,7 +137,7 @@ public class GmailAuthController {
                     .execute();
 
             String refreshToken = tokenResponse.getRefreshToken();
-            String accessToken = tokenResponse.getAccessToken();
+            // String accessToken = tokenResponse.getAccessToken();
 
             if (refreshToken != null && !refreshToken.isBlank()) {
                 CURRENT_REFRESH_TOKEN = refreshToken;

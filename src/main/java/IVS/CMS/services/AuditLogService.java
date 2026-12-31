@@ -6,6 +6,8 @@ import IVS.CMS.services.dto.response.ResultPaginationDTO;
 
 public interface AuditLogService {
     ResAuditLogSearchDTO searchAuditLogs(ReqAuditLogFilterDTO filter, long requestStartTime);
+
     ResultPaginationDTO getAllAuditLogs(ReqAuditLogFilterDTO filter, int page, int pageSize);
+
     byte[] exportToCsv(ReqAuditLogFilterDTO filter, int limit);
 }

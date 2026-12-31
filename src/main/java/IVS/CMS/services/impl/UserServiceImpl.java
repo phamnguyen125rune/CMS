@@ -114,8 +114,7 @@ public class UserServiceImpl implements UserService {
                 "CREATE",
                 req,
                 res,
-                201
-        ));
+                201));
 
         return res;
     }
@@ -192,8 +191,7 @@ public class UserServiceImpl implements UserService {
                 "UPDATE",
                 req,
                 res,
-                200
-        ));
+                200));
 
         return res;
     }
@@ -208,7 +206,8 @@ public class UserServiceImpl implements UserService {
             throw new ResourceNotFoundException("Không tìm thấy người dùng hiện tại");
         }
         if (isBlank(user.getPasswordHash())) {
-            throw new BadRequestException("Tài khoản Google chưa có mật khẩu. Vui lòng dùng Quên mật khẩu để tạo mật khẩu.");
+            throw new BadRequestException(
+                    "Tài khoản Google chưa có mật khẩu. Vui lòng dùng Quên mật khẩu để tạo mật khẩu.");
         }
         if (!this.passwordEncoder.matches(req.getOldPassword(), user.getPasswordHash())) {
             throw new BadRequestException("Mật khẩu cũ không chính xác");
@@ -232,8 +231,7 @@ public class UserServiceImpl implements UserService {
                 "CHANGE_PASSWORD",
                 req,
                 java.util.Map.of("message", "Đổi mật khẩu thành công"),
-                200
-        ));
+                200));
     }
 
     @Override
@@ -366,9 +364,9 @@ public class UserServiceImpl implements UserService {
                 orderedIds.size() == 1 ? orderedIds.get(0) : 0L,
                 "SOFT_DELETE",
                 Map.of("userIds", orderedIds, "emails", orderedEmails, "count", orderedIds.size()),
-                Map.of("userIds", orderedIds, "emails", orderedEmails, "count", orderedIds.size(), "message", "Đã chuyển tài khoản vào thùng rác"),
-                200
-        ));
+                Map.of("userIds", orderedIds, "emails", orderedEmails, "count", orderedIds.size(), "message",
+                        "Đã chuyển tài khoản vào thùng rác"),
+                200));
         return orderedIds;
     }
 
@@ -401,7 +399,8 @@ public class UserServiceImpl implements UserService {
             throw new ForbiddenException("Không thể xóa vĩnh viễn các tài khoản đã chọn");
         }
 
-        // refresh_tokens.user_id has ON DELETE CASCADE; no redundant delete round-trip needed.
+        // refresh_tokens.user_id has ON DELETE CASCADE; no redundant delete round-trip
+        // needed.
         notifyAccountsLockedAfterCommit(uniqueIds);
 
         List<Long> orderedIds = targetUsers.stream().map(User::getUserId).toList();
@@ -412,9 +411,9 @@ public class UserServiceImpl implements UserService {
                 orderedIds.size() == 1 ? orderedIds.get(0) : 0L,
                 "HARD_DELETE",
                 Map.of("userIds", orderedIds, "emails", orderedEmails, "count", orderedIds.size()),
-                Map.of("userIds", orderedIds, "emails", orderedEmails, "count", orderedIds.size(), "message", "Đã xóa vĩnh viễn tài khoản"),
-                200
-        ));
+                Map.of("userIds", orderedIds, "emails", orderedEmails, "count", orderedIds.size(), "message",
+                        "Đã xóa vĩnh viễn tài khoản"),
+                200));
         return orderedIds;
     }
 
@@ -446,9 +445,9 @@ public class UserServiceImpl implements UserService {
                 orderedIds.size() == 1 ? orderedIds.get(0) : 0L,
                 "RESTORE",
                 Map.of("userIds", orderedIds, "emails", orderedEmails, "count", orderedIds.size()),
-                Map.of("userIds", orderedIds, "emails", orderedEmails, "count", orderedIds.size(), "message", "Đã khôi phục tài khoản"),
-                200
-        ));
+                Map.of("userIds", orderedIds, "emails", orderedEmails, "count", orderedIds.size(), "message",
+                        "Đã khôi phục tài khoản"),
+                200));
         return orderedIds;
     }
 
@@ -482,7 +481,8 @@ public class UserServiceImpl implements UserService {
             }
         }
 
-        int affectedRows = this.userRepository.updateStatusByIds(uniqueIds, isActive, currentUser.getUserId(), LocalDateTime.now());
+        int affectedRows = this.userRepository.updateStatusByIds(uniqueIds, isActive, currentUser.getUserId(),
+                LocalDateTime.now());
         if (affectedRows != uniqueIds.size()) {
             throw new ForbiddenException("Không thể cập nhật trạng thái các tài khoản đã chọn");
         }
@@ -499,17 +499,16 @@ public class UserServiceImpl implements UserService {
                 "USER",
                 orderedIds.size() == 1 ? orderedIds.get(0) : 0L,
                 "TOGGLE_STATUS",
-                Map.of("userIds", orderedIds, "emails", orderedEmails, "status", normalizedStatus, "count", orderedIds.size()),
+                Map.of("userIds", orderedIds, "emails", orderedEmails, "status", normalizedStatus, "count",
+                        orderedIds.size()),
                 Map.of(
                         "userIds", orderedIds,
                         "emails", orderedEmails,
                         "count", orderedIds.size(),
                         "isActive", isActive,
                         "status", normalizedStatus,
-                        "message", "Thay đổi trạng thái tài khoản thành công"
-                ),
-                200
-        ));
+                        "message", "Thay đổi trạng thái tài khoản thành công"),
+                200));
         return orderedIds;
     }
 
@@ -553,9 +552,9 @@ public class UserServiceImpl implements UserService {
                 orderedIds.size() == 1 ? orderedIds.get(0) : 0L,
                 "RESET_PASSWORD",
                 Map.of("userIds", orderedIds, "emails", orderedEmails, "count", orderedIds.size()),
-                Map.of("userIds", orderedIds, "emails", orderedEmails, "count", orderedIds.size(), "message", "Đã đặt lại mật khẩu về mặc định"),
-                200
-        ));
+                Map.of("userIds", orderedIds, "emails", orderedEmails, "count", orderedIds.size(), "message",
+                        "Đã đặt lại mật khẩu về mặc định"),
+                200));
         return orderedIds;
     }
 
@@ -688,12 +687,14 @@ public class UserServiceImpl implements UserService {
         }
         user.setFullName(req.getFullname().trim());
         String normalizedPhone = isBlank(req.getPhone()) ? null : req.getPhone().trim();
-        if (normalizedPhone != null && this.userRepository.existsByPhoneNumberForUpdate(user.getUserId(), normalizedPhone)) {
+        if (normalizedPhone != null
+                && this.userRepository.existsByPhoneNumberForUpdate(user.getUserId(), normalizedPhone)) {
             throw new BadRequestException("Số điện thoại " + normalizedPhone + " đã được sử dụng!");
         }
         user.setPhoneNumber(normalizedPhone);
         user.setAddress(isBlank(req.getAddress()) ? null : req.getAddress().trim());
-        user.setGender(req.getGender() != null ? req.getGender() : (user.getGender() != null ? user.getGender() : GenderEnum.OTHERS));
+        user.setGender(req.getGender() != null ? req.getGender()
+                : (user.getGender() != null ? user.getGender() : GenderEnum.OTHERS));
         user.setDateOfBirth(req.getDateOfBirth());
         user.setUpdatedAt(LocalDateTime.now());
         user.setUpdatedBy(SecurityService.getCurrentUserId().orElse(null));

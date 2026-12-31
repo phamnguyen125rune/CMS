@@ -14,7 +14,6 @@ import org.springframework.stereotype.Service;
 public class CollaboratorSettingServiceImpl implements CollaboratorSettingService {
 
     private final CollaboratorSettingRepository collaboratorSettingRepository;
-    private final SecurityService securityService;
 
     @Override
     public ResCollaboratorSetting getSetting() {
@@ -33,13 +32,11 @@ public class CollaboratorSettingServiceImpl implements CollaboratorSettingServic
             throw new RuntimeException("Số công ty mỗi dòng phải từ 2 đến 6");
         }
 
-        Long updatedBy = securityService.getCurrentUserId().orElse(null);
+        Long updatedBy = SecurityService.getCurrentUserId().orElse(null);
 
-        CollaboratorSetting setting =
-                collaboratorSettingRepository.update(
-                        request.getColumnsPerRow(),
-                        updatedBy
-                );
+        CollaboratorSetting setting = collaboratorSettingRepository.update(
+                request.getColumnsPerRow(),
+                updatedBy);
 
         return toResponse(setting);
     }

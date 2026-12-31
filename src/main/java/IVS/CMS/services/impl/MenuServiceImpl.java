@@ -77,7 +77,7 @@ public class MenuServiceImpl implements MenuService {
 
     @Override
     public void delete(Long id) {
-        Menu menu = menuRepository.findById(id)
+        menuRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Menu không tồn tại"));
 
         menuRepository.deleteById(id);
