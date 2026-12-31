@@ -1,6 +1,8 @@
 package IVS.CMS.services.impl;
 
+import IVS.CMS.config.PaginationConfig;
 import IVS.CMS.domain.JobApplication;
+import IVS.CMS.domain.PageQuery;
 import IVS.CMS.repositories.JobApplicationRepository;
 import IVS.CMS.services.FileUploadService;
 import IVS.CMS.services.JobApplicationService;
@@ -23,10 +25,12 @@ import java.util.List;
 @Service
 public class JobApplicationServiceImpl implements JobApplicationService {
     private final JobApplicationRepository repository; private final FileUploadService upload;
+    private final PaginationConfig paginationConfig;
     private final HttpClient httpClient;
-    public JobApplicationServiceImpl(JobApplicationRepository repository,FileUploadService upload){
+    public JobApplicationServiceImpl(JobApplicationRepository repository,FileUploadService upload,PaginationConfig paginationConfig){
         this.repository=repository;
         this.upload=upload;
+        this.paginationConfig=paginationConfig;
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(5))
                 .followRedirects(HttpClient.Redirect.NEVER)
@@ -85,7 +89,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         }
         return new JobApplicationCvDTO(content, fileName);
     }
-    @Override public PaginationResponseDTO getAll(String search,String status,String position,String fromDate,String toDate,int page,int size){int safeSize=Math.max(1,size);int safePage=Math.max(1,page);List<JobApplication> list=repository.findAll(search,status,position,fromDate,toDate,safePage,safeSize);long total=repository.count(search,status,position,fromDate,toDate);PaginationResponseDTO.Meta meta=new PaginationResponseDTO.Meta(safePage,safeSize,(int)Math.ceil((double)total/safeSize),total);PaginationResponseDTO r=new PaginationResponseDTO();r.setMeta(meta);r.setResult(list);return r;}
+    @Override public PaginationResponseDTO getAll(String search,String status,String position,String fromDate,String toDate,int page,int size){PageQuery pagination=PageQuery.of(page,size,paginationConfig);List<JobApplication> list=repository.findAll(search,status,position,fromDate,toDate,pagination.page(),pagination.size());long total=repository.count(search,status,position,fromDate,toDate);PaginationResponseDTO.Meta meta=new PaginationResponseDTO.Meta(pagination.page(),pagination.size(),pagination.totalPages(total),total);PaginationResponseDTO r=new PaginationResponseDTO();r.setMeta(meta);r.setResult(list);return r;}
     @Override public JobApplication updateStatus(Long id,String status,String replyMessage){String s=status==null?"":status.toLowerCase();if(!List.of("new","read","replied").contains(s))throw new BadRequestException("Trạng thái không hợp lệ");repository.findById(id).orElseThrow(()->new RuntimeException("Không tìm thấy đơn ứng tuyển"));repository.updateStatus(id,s,replyMessage);return repository.findById(id).orElseThrow();}
     @Override public void delete(Long id){repository.findById(id).orElseThrow(()->new RuntimeException("Không tìm thấy đơn ứng tuyển"));repository.deleteById(id);}
 }

@@ -13,6 +13,7 @@ import IVS.CMS.domain.User;
 import IVS.CMS.repositories.RoleRepository;
 import IVS.CMS.security.SecurityService;
 import IVS.CMS.services.RoleService;
+import IVS.CMS.services.SessionEventService;
 import IVS.CMS.services.dto.request.role.ReqRoleDTO;
 import IVS.CMS.services.dto.response.role.ResRoleDTO;
 import IVS.CMS.services.error.ConflictException;
@@ -26,6 +27,7 @@ import lombok.RequiredArgsConstructor;
 public class RoleServiceImpl implements RoleService {
     
     final RoleRepository roleRepository;
+    private final SessionEventService sessionEventService;
     private final ApplicationEventPublisher eventPublisher;
 
     @Override
@@ -98,6 +100,7 @@ public class RoleServiceImpl implements RoleService {
             );
         }
         int updatedCount = roleRepository.updateUsersRole(userIds, roleId);
+        sessionEventService.notifyPermissionsUpdated(userIds);
         eventPublisher.publishEvent(new AuditLogEvent(
                 currentUserId,
                 "ROLE",
@@ -120,6 +123,7 @@ public class RoleServiceImpl implements RoleService {
             throw new ConflictException("Cannot change your own role");
         }
         int updatedCount = roleRepository.setUsersToDefaultRole(userIds);
+        sessionEventService.notifyPermissionsUpdated(userIds);
         eventPublisher.publishEvent(new AuditLogEvent(
                 currentUserId,
                 "ROLE",

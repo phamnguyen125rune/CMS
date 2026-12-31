@@ -10,6 +10,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import IVS.CMS.config.LoginSecurityConfig;
+import IVS.CMS.config.PaginationConfig;
+import IVS.CMS.domain.PageQuery;
 import IVS.CMS.domain.Role;
 import IVS.CMS.domain.User;
 import IVS.CMS.repositories.RefreshTokenRepository;
@@ -50,6 +52,7 @@ public class UserServiceImpl implements UserService {
     private final FileUploadService fileUploadService;
     private final org.springframework.context.ApplicationEventPublisher eventPublisher;
     private final LoginSecurityConfig loginSecurityConfig;
+    private final PaginationConfig paginationConfig;
     private final PasswordPolicyService passwordPolicyService;
 
     @Override
@@ -116,23 +119,20 @@ public class UserServiceImpl implements UserService {
     @Override
     @Transactional(readOnly = true)
     public ResultPaginationDTO findAll(int page, int pageSize) {
-        if (page < 1)
-            page = 1;
-        if (pageSize < 1)
-            pageSize = 10;
+        PageQuery pagination = PageQuery.of(page, pageSize, this.paginationConfig);
 
         long total = this.userRepository.count();
-        int pages = (int) Math.ceil((double) total / pageSize);
-        int offset = (page - 1) * pageSize;
+        int pages = pagination.totalPages(total);
+        int offset = pagination.offset();
 
-        List<User> users = this.userRepository.findAll(pageSize, offset);
+        List<User> users = this.userRepository.findAll(pagination.size(), offset);
         List<ResUserDTO> listUserRes = users.stream()
                 .map(userMapper::userToResUserDTO)
                 .collect(Collectors.toList());
 
         ResultPaginationDTO.Meta meta = new ResultPaginationDTO.Meta();
-        meta.setPage(page);
-        meta.setPageSize(pageSize);
+        meta.setPage(pagination.page());
+        meta.setPageSize(pagination.size());
         meta.setPages(pages);
         meta.setTotal(total);
 
@@ -395,6 +395,7 @@ public class UserServiceImpl implements UserService {
                 currentUserId, LocalDateTime.now());
         this.userRepository.clearLoginFailures(user.getUserId());
         this.refreshTokenRepository.deleteByUserId(user.getUserId());
+        this.sessionEventService.notifyPasswordReset(user.getUserId());
 
         this.eventPublisher.publishEvent(new IVS.CMS.audit.events.AuditLogEvent(
                 currentUserId,
@@ -420,6 +421,7 @@ public class UserServiceImpl implements UserService {
                 LocalDateTime.now());
         this.userRepository.clearLoginFailures(user.getUserId());
         this.refreshTokenRepository.deleteByUserId(user.getUserId());
+        this.sessionEventService.notifyPasswordReset(user.getUserId());
     }
 
     @Override
