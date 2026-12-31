@@ -16,6 +16,5 @@ public class JobApplicationCategoryServiceImpl implements JobApplicationCategory
     @Override public JobApplicationCategory update(Long id, ReqJobApplicationCategoryDTO dto){JobApplicationCategory c=getById(id);c.setCategoryName(dto.getCategoryName());return repository.update(c);}
     @Override public JobApplicationCategory getById(Long id){return repository.findById(id).orElseThrow(()->new RuntimeException("Không tìm thấy danh mục ứng tuyển")); }
     @Override public List<JobApplicationCategory> getAll(){return repository.findAll();}
-    @Override public void delete(Long id){deleteMany(List.of(id));}
     @Override @Transactional public int deleteMany(List<Long> ids){return repository.deleteByIds(ids.stream().distinct().toList());}
 }

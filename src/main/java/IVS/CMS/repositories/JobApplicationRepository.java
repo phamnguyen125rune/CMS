@@ -9,8 +9,6 @@ public interface JobApplicationRepository {
     Optional<JobApplication> findById(Long id);
     List<JobApplication> findAll(String search,String status,String position,String fromDate,String toDate,int page,int size);
     long count(String search,String status,String position,String fromDate,String toDate);
-    void updateStatus(Long id,String status,String replyMessage);
-    void deleteById(Long id);
     int updateStatusByIds(List<Long> ids, String status, String replyMessage);
     int deleteByIds(List<Long> ids);
 }

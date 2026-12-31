@@ -78,12 +78,6 @@ public class FormCategoryRepositoryImpl implements FormCategoryRepository {
     }
 
     @Override
-    public void deleteById(Long id) {
-        String sql = "DELETE FROM form_categories WHERE form_category_id = ?";
-        jdbcTemplate.update(sql, id);
-    }
-
-    @Override
     public int deleteByIds(List<Long> ids) {
         String placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
         return jdbcTemplate.update(

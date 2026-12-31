@@ -30,6 +30,5 @@ public class JobApplicationCategoryRepositoryImpl implements JobApplicationCateg
     @Override public JobApplicationCategory update(JobApplicationCategory c) { LocalDateTime now=LocalDateTime.now(); jdbcTemplate.update("UPDATE job_application_categories SET category_name=?, updated_at=? WHERE category_id=?",c.getCategoryName(),Timestamp.valueOf(now),c.getCategoryId()); c.setUpdatedAt(now); return c; }
     @Override public Optional<JobApplicationCategory> findById(Long id) { return jdbcTemplate.query("SELECT * FROM job_application_categories WHERE category_id=?",rowMapper,id).stream().findFirst(); }
     @Override public List<JobApplicationCategory> findAll() { return jdbcTemplate.query("SELECT * FROM job_application_categories ORDER BY created_at DESC",rowMapper); }
-    @Override public void deleteById(Long id) { jdbcTemplate.update("DELETE FROM job_application_categories WHERE category_id=?",id); }
     @Override public int deleteByIds(List<Long> ids) { String placeholders=String.join(",",Collections.nCopies(ids.size(),"?")); return jdbcTemplate.update("DELETE FROM job_application_categories WHERE category_id IN ("+placeholders+")",ids.toArray()); }
 }

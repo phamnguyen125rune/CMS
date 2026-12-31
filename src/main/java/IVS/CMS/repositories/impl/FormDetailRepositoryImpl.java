@@ -134,12 +134,6 @@ public class FormDetailRepositoryImpl implements FormDetailRepository {
     }
 
     @Override
-    public void deleteById(Long id) {
-        String sql = "DELETE FROM form_details WHERE form_id = ?";
-        jdbcTemplate.update(sql, id);
-    }
-
-    @Override
     public int updateStatusByIds(List<Long> ids, String status) {
         String placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
         String sql = "UPDATE form_details SET status = ?, " +
