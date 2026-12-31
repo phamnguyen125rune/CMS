@@ -25,15 +25,23 @@ public interface UserRepository {
 
     boolean existsByEmail(String email);
 
-    int softDelete(long userId, long currentUserId, LocalDateTime deletedAt);
+    List<User> findByIds(List<Long> userIds);
 
-    int hardDelete(long userId, long currentUserId);
+    List<User> findByIdsIncludeDeleted(List<Long> userIds);
 
-    void restore(long userId, long currentUserId, LocalDateTime updatedAt);
+    int softDeleteByIds(List<Long> userIds, long currentUserId, LocalDateTime deletedAt);
+
+    int hardDeleteByIds(List<Long> userIds, long currentUserId);
+
+    int restoreByIds(List<Long> userIds, long currentUserId, LocalDateTime updatedAt);
 
     boolean existsByEmailForUpdate(long userId, String email);
 
     boolean existsByPhoneNumber(String phoneNumber);
+
+    boolean existsByPhoneNumberForUpdate(long userId, String phoneNumber);
+
+    void updateEmail(long userId, String email, Long updatedBy, LocalDateTime updatedAt);
 
     Optional<User> findByIdIncludeDeleted(long userId);
 
@@ -49,9 +57,11 @@ public interface UserRepository {
 
     List<User> findDeletedUsers();
 
-    void updateStatus(long userId, boolean isActive, Long updatedBy, LocalDateTime updatedAt);
+    int updateStatusByIds(List<Long> userIds, boolean isActive, Long updatedBy, LocalDateTime updatedAt);
 
     void updatePassword(long userId, String passwordHash, Long updatedBy, LocalDateTime updatedAt);
+
+    int updatePasswordAndClearFailuresByIds(List<Long> userIds, String passwordHash, Long updatedBy, LocalDateTime updatedAt);
 
     User findByEmployeeCode(String employeeCode);
 

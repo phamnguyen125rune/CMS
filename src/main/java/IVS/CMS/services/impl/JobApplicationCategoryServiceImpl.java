@@ -5,6 +5,7 @@ import IVS.CMS.repositories.JobApplicationCategoryRepository;
 import IVS.CMS.services.JobApplicationCategoryService;
 import IVS.CMS.services.dto.request.ReqJobApplicationCategoryDTO;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 
 @Service
@@ -15,5 +16,5 @@ public class JobApplicationCategoryServiceImpl implements JobApplicationCategory
     @Override public JobApplicationCategory update(Long id, ReqJobApplicationCategoryDTO dto){JobApplicationCategory c=getById(id);c.setCategoryName(dto.getCategoryName());return repository.update(c);}
     @Override public JobApplicationCategory getById(Long id){return repository.findById(id).orElseThrow(()->new RuntimeException("Không tìm thấy danh mục ứng tuyển")); }
     @Override public List<JobApplicationCategory> getAll(){return repository.findAll();}
-    @Override public void delete(Long id){getById(id);repository.deleteById(id);}
+    @Override @Transactional public int deleteMany(List<Long> ids){return repository.deleteByIds(ids.stream().distinct().toList());}
 }

@@ -39,7 +39,9 @@ public class SecurityConfiguration {
                         "/login/oauth2/**",
                         "/api/v1/auth/forgot-password/request-otp",
                         "/api/v1/auth/forgot-password/verify-otp",
-                        "/api/v1/auth/forgot-password/reset"
+                        "/api/v1/auth/forgot-password/reset",
+                        "/api/v1/auth/customer/register/request-otp",
+                        "/api/v1/auth/customer/register/verify-otp"
         };
 
         private final String[] openApiEndpoints = {
@@ -94,6 +96,7 @@ public class SecurityConfiguration {
                                                                                 "/api/v1/collaborator/*",
                                                                                 "/api/v1/collaborator-settings",
                                                                                 "/api/v1/appearance/client",
+                                                                                "/api/v1/appearance/client/events",
                                                                                 "/api/v1/form-categories/**",
                                                                                 "/api/v1/job-application-categories/**",
                                                                                 "/api/v1/legal-pages/**",

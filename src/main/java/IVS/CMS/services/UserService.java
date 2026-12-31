@@ -4,6 +4,7 @@ import java.util.List;
 import org.springframework.web.multipart.MultipartFile;
 import IVS.CMS.domain.User;
 import IVS.CMS.services.dto.request.ReqChangePasswordDTO;
+import IVS.CMS.services.dto.request.ReqCustomerRegisterDTO;
 import IVS.CMS.services.dto.request.ReqUpdateProfileDTO;
 import IVS.CMS.services.dto.request.ReqUserCreateDTO;
 import IVS.CMS.services.dto.request.ReqUserUpdateDTO;
@@ -32,17 +33,21 @@ public interface UserService {
 
     ResUserCreateDTO register(ReqUserCreateDTO req);
 
-    void softDeleteUser(Long id);
+    ResUserCreateDTO registerCustomer(ReqCustomerRegisterDTO req);
 
-    void hardDeleteUser(Long id);
+    User updateMyEmail(long userId, String newEmail);
 
-    void restoreUser(Long id);
+    List<Long> softDeleteUsers(List<Long> ids);
+
+    List<Long> hardDeleteUsers(List<Long> ids);
+
+    List<Long> restoreUsers(List<Long> ids);
 
     List<ResUserDTO> getDeletedUsers();
 
-    void toggleUserStatus(long id, String status);
+    List<Long> toggleUsersStatus(List<Long> ids, String status);
 
-    void resetUserPassword(long id);
+    List<Long> resetUsersPassword(List<Long> ids);
 
     void resetPasswordByEmail(String email, String newPassword);
 

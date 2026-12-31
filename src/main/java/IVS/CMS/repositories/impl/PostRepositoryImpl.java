@@ -172,6 +172,10 @@ public class PostRepositoryImpl implements PostRepository {
             condition.append(" AND (p.title LIKE :keyword OR p.slug LIKE :keyword OR p.summary LIKE :keyword) ");
             params.addValue("keyword", "%" + filter.getKeyword().trim() + "%");
         }
+        if (filter.getTitle() != null && !filter.getTitle().trim().isEmpty()) {
+            condition.append(" AND p.title LIKE :titleOnly ");
+            params.addValue("titleOnly", "%" + filter.getTitle().trim() + "%");
+        }
         if (filter.getStatus() != null && !filter.getStatus().trim().isEmpty()) {
             String status = filter.getStatus().trim().toUpperCase(Locale.ROOT);
             condition.append(" AND p.status = :status ");
@@ -181,8 +185,12 @@ public class PostRepositoryImpl implements PostRepository {
         }
         if (filter.getReviewAction() != null && !filter.getReviewAction().trim().isEmpty()) {
             String reviewAction = filter.getReviewAction().trim().toUpperCase(Locale.ROOT);
-            condition.append(" AND lr.action = :reviewAction ");
-            params.addValue("reviewAction", reviewAction.toLowerCase(Locale.ROOT));
+            if ("ALL".equals(reviewAction)) {
+                condition.append(" AND (p.status = 'pending' OR lr.action IN ('pending', 'approved', 'rejected')) ");
+            } else {
+                condition.append(" AND lr.action = :reviewAction ");
+                params.addValue("reviewAction", reviewAction.toLowerCase(Locale.ROOT));
+            }
         }
         if (filter.getCategoryId() != null) {
             condition.append(" AND p.category_id = :categoryId ");

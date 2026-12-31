@@ -8,6 +8,7 @@ import java.time.LocalDate;
 @Setter
 public class ReqPostFilterDTO {
     private String keyword;
+    private String title;
     private String status;
     private String reviewAction;
     private Long categoryId;

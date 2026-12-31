@@ -12,6 +12,7 @@ import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
@@ -77,8 +78,10 @@ public class FormCategoryRepositoryImpl implements FormCategoryRepository {
     }
 
     @Override
-    public void deleteById(Long id) {
-        String sql = "DELETE FROM form_categories WHERE form_category_id = ?";
-        jdbcTemplate.update(sql, id);
+    public int deleteByIds(List<Long> ids) {
+        String placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
+        return jdbcTemplate.update(
+                "DELETE FROM form_categories WHERE form_category_id IN (" + placeholders + ")",
+                ids.toArray());
     }
 }

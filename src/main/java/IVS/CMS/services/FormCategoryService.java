@@ -11,4 +11,5 @@ public interface FormCategoryService {
     FormCategory getCategoryById(Long id);
     List<FormCategory> getAllCategories();
     void deleteCategory(Long id);
+    int deleteCategories(List<Long> ids);
 }

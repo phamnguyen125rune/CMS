@@ -25,4 +25,6 @@ public interface RefreshTokenRepository {
     int revokeAllActive(Long exceptUserId, String exceptDeviceId, Long updatedBy);
 
     void deleteByUserId(long userId);
+
+    void deleteByUserIds(List<Long> userIds);
 }

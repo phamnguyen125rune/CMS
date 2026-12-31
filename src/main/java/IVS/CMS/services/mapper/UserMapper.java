@@ -63,6 +63,7 @@ public class UserMapper {
         res.setDateOfBirth(user.getDateOfBirth());
         res.setIsActive(user.getIsActive());
         res.setIsSystem(user.getIsSystem());
+        res.setHasPassword(user.getPasswordHash() != null && !user.getPasswordHash().isBlank());
         res.setCreatedAt(user.getCreatedAt());
         res.setCreatedBy(user.getCreatedBy());
         res.setUpdatedAt(user.getUpdatedAt());

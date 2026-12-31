@@ -16,6 +16,7 @@ import org.springframework.web.multipart.MultipartFile;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
@@ -111,9 +112,25 @@ public class FormDetailServiceImpl implements FormDetailService {
 
     @Override
     public void deleteFormDetail(Long id) {
-        FormDetail formDetail = formDetailRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Không tìm thấy Form với ID: " + id));
-        formDetailRepository.deleteById(formDetail.getFormId());
+        deleteFormDetails(List.of(id));
+    }
+
+    @Override
+    @Transactional
+    public int deleteFormDetails(List<Long> ids) {
+        List<Long> distinctIds = ids.stream().distinct().toList();
+        return formDetailRepository.deleteByIds(distinctIds);
+    }
+
+    @Override
+    @Transactional
+    public int updateFormDetailStatuses(List<Long> ids, String status) {
+        String normalizedStatus = status == null ? "" : status.trim().toLowerCase();
+        if (!List.of("new", "read", "replied").contains(normalizedStatus)) {
+            throw new BadRequestException("Trạng thái phải là new, read hoặc replied");
+        }
+        List<Long> distinctIds = ids.stream().distinct().toList();
+        return formDetailRepository.updateStatusByIds(distinctIds, normalizedStatus);
     }
 
     @Override

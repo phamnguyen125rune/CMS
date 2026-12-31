@@ -9,5 +9,5 @@ public interface FormCategoryRepository {
     FormCategory update(FormCategory category);
     Optional<FormCategory> findById(Long id);
     List<FormCategory> findAll();
-    void deleteById(Long id);
+    int deleteByIds(List<Long> ids);
 }

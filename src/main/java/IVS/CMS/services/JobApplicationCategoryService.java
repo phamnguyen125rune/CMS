@@ -9,5 +9,5 @@ public interface JobApplicationCategoryService {
     JobApplicationCategory update(Long id, ReqJobApplicationCategoryDTO dto);
     JobApplicationCategory getById(Long id);
     List<JobApplicationCategory> getAll();
-    void delete(Long id);
+    int deleteMany(List<Long> ids);
 }
