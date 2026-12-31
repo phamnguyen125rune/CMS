@@ -11,6 +11,7 @@ import IVS.CMS.services.dto.response.PaginationResponseDTO;
 import IVS.CMS.services.dto.response.JobApplicationCvDTO;
 import IVS.CMS.services.error.BadRequestException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
@@ -45,7 +46,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         a.setNote(dto.getNote());a.setConsentAccepted(true);a.setStatus("new");
         return repository.save(a);
     }
-    @Override public JobApplication getById(Long id){JobApplication a=repository.findById(id).orElseThrow(()->new RuntimeException("Không tìm thấy đơn ứng tuyển"));if("new".equalsIgnoreCase(a.getStatus())){repository.updateStatus(id,"read",a.getReplyMessage());a.setStatus("read");}return a;}
+    @Override public JobApplication getById(Long id){JobApplication a=repository.findById(id).orElseThrow(()->new RuntimeException("Không tìm thấy đơn ứng tuyển"));if("new".equalsIgnoreCase(a.getStatus())){updateStatusMany(List.of(id),"read",a.getReplyMessage());return repository.findById(id).orElseThrow(()->new RuntimeException("Không tìm thấy đơn ứng tuyển"));}return a;}
     @Override public JobApplicationCvDTO getCv(Long id) {
         JobApplication application = repository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy đơn ứng tuyển"));
@@ -89,7 +90,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         }
         return new JobApplicationCvDTO(content, fileName);
     }
-    @Override public PaginationResponseDTO getAll(String search,String status,String position,String fromDate,String toDate,int page,int size){PageQuery pagination=PageQuery.of(page,size,paginationConfig);List<JobApplication> list=repository.findAll(search,status,position,fromDate,toDate,pagination.page(),pagination.size());long total=repository.count(search,status,position,fromDate,toDate);PaginationResponseDTO.Meta meta=new PaginationResponseDTO.Meta(pagination.page(),pagination.size(),pagination.totalPages(total),total);PaginationResponseDTO r=new PaginationResponseDTO();r.setMeta(meta);r.setResult(list);return r;}
-    @Override public JobApplication updateStatus(Long id,String status,String replyMessage){String s=status==null?"":status.toLowerCase();if(!List.of("new","read","replied").contains(s))throw new BadRequestException("Trạng thái không hợp lệ");repository.findById(id).orElseThrow(()->new RuntimeException("Không tìm thấy đơn ứng tuyển"));repository.updateStatus(id,s,replyMessage);return repository.findById(id).orElseThrow();}
-    @Override public void delete(Long id){repository.findById(id).orElseThrow(()->new RuntimeException("Không tìm thấy đơn ứng tuyển"));repository.deleteById(id);}
+    @Override public PaginationResponseDTO getAll(String search,String status,String position,String fromDate,String toDate,int page,int size){int safeSize=Math.max(1,size);int safePage=Math.max(1,page);List<JobApplication> list=repository.findAll(search,status,position,fromDate,toDate,safePage,safeSize);long total=repository.count(search,status,position,fromDate,toDate);PaginationResponseDTO.Meta meta=new PaginationResponseDTO.Meta(safePage,safeSize,(int)Math.ceil((double)total/safeSize),total);PaginationResponseDTO r=new PaginationResponseDTO();r.setMeta(meta);r.setResult(list);return r;}
+    @Override @Transactional public int deleteMany(List<Long> ids){return repository.deleteByIds(ids.stream().distinct().toList());}
+    @Override @Transactional public int updateStatusMany(List<Long> ids,String status,String replyMessage){String normalized=status==null?"":status.trim().toLowerCase();if(!List.of("new","read","replied").contains(normalized))throw new BadRequestException("Trạng thái không hợp lệ");return repository.updateStatusByIds(ids.stream().distinct().toList(),normalized,replyMessage);}
 }

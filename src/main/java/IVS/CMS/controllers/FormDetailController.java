@@ -4,6 +4,7 @@ import IVS.CMS.domain.FormDetail;
 import IVS.CMS.services.CaptchaService;
 import IVS.CMS.services.FormDetailService;
 import IVS.CMS.services.dto.request.ReqCreateFormDetailDTO;
+import IVS.CMS.services.dto.request.ReqIdsDTO;
 import IVS.CMS.services.dto.response.PaginationResponseDTO;
 import IVS.CMS.services.dto.response.RestResponse;
 import jakarta.servlet.http.HttpServletRequest;
@@ -75,13 +76,27 @@ public class FormDetailController {
     }
 
     // Admin endpoint: Xóa form liên hệ
-    @DeleteMapping("/{id}")
+    @DeleteMapping
     @PreAuthorize("@permissionService.hasPermission('contact', 'DELETE')")
-    public ResponseEntity<RestResponse<Void>> deleteFormDetail(@PathVariable("id") Long id) {
-        formDetailService.deleteFormDetail(id);
-        RestResponse<Void> response = new RestResponse<>();
+    public ResponseEntity<RestResponse<Integer>> deleteFormDetails(@Valid @RequestBody ReqIdsDTO request) {
+        int deleted = formDetailService.deleteFormDetails(request.getIds());
+        RestResponse<Integer> response = new RestResponse<>();
         response.setStatusCode(HttpStatus.OK.value());
-        response.setMessage("Xóa form liên hệ thành công");
+        response.setMessage("Đã xóa " + deleted + " đơn tư vấn.");
+        response.setData(deleted);
+        return ResponseEntity.ok(response);
+    }
+
+    @PatchMapping("/batch-status")
+    @PreAuthorize("@permissionService.hasPermission('contact', 'UPDATE')")
+    public ResponseEntity<RestResponse<Integer>> updateStatuses(
+            @Valid @RequestBody ReqIdsDTO request,
+            @RequestParam("status") String status) {
+        int updated = formDetailService.updateFormDetailStatuses(request.getIds(), status);
+        RestResponse<Integer> response = new RestResponse<>();
+        response.setStatusCode(HttpStatus.OK.value());
+        response.setMessage("Đã cập nhật trạng thái cho " + updated + " đơn tư vấn.");
+        response.setData(updated);
         return ResponseEntity.ok(response);
     }
 
