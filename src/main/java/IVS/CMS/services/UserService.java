@@ -37,17 +37,17 @@ public interface UserService {
 
     User updateMyEmail(long userId, String newEmail);
 
-    void softDeleteUser(Long id);
+    List<Long> softDeleteUsers(List<Long> ids);
 
-    void hardDeleteUser(Long id);
+    List<Long> hardDeleteUsers(List<Long> ids);
 
-    void restoreUser(Long id);
+    List<Long> restoreUsers(List<Long> ids);
 
     List<ResUserDTO> getDeletedUsers();
 
-    void toggleUserStatus(long id, String status);
+    List<Long> toggleUsersStatus(List<Long> ids, String status);
 
-    void resetUserPassword(long id);
+    List<Long> resetUsersPassword(List<Long> ids);
 
     void resetPasswordByEmail(String email, String newPassword);
 
