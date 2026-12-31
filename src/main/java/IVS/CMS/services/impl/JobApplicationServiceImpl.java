@@ -1,6 +1,8 @@
 package IVS.CMS.services.impl;
 
+import IVS.CMS.config.PaginationConfig;
 import IVS.CMS.domain.JobApplication;
+import IVS.CMS.domain.PageQuery;
 import IVS.CMS.repositories.JobApplicationRepository;
 import IVS.CMS.services.FileUploadService;
 import IVS.CMS.services.JobApplicationService;
@@ -24,10 +26,12 @@ import java.util.List;
 @Service
 public class JobApplicationServiceImpl implements JobApplicationService {
     private final JobApplicationRepository repository; private final FileUploadService upload;
+    private final PaginationConfig paginationConfig;
     private final HttpClient httpClient;
-    public JobApplicationServiceImpl(JobApplicationRepository repository,FileUploadService upload){
+    public JobApplicationServiceImpl(JobApplicationRepository repository,FileUploadService upload,PaginationConfig paginationConfig){
         this.repository=repository;
         this.upload=upload;
+        this.paginationConfig=paginationConfig;
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(5))
                 .followRedirects(HttpClient.Redirect.NEVER)

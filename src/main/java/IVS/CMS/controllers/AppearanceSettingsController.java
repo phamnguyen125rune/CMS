@@ -2,11 +2,13 @@ package IVS.CMS.controllers;
 
 import IVS.CMS.security.SecurityService;
 import IVS.CMS.services.AppearanceSettingsService;
+import IVS.CMS.services.ClientAppearanceEventService;
 import IVS.CMS.services.dto.request.AppearanceConfig;
 import IVS.CMS.services.dto.response.RestResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -15,6 +17,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 @RestController
 @RequestMapping("/api/v1/appearance")
@@ -22,10 +25,16 @@ import org.springframework.web.bind.annotation.RestController;
 public class AppearanceSettingsController {
 
     private final AppearanceSettingsService service;
+    private final ClientAppearanceEventService clientAppearanceEventService;
 
     @GetMapping("/client")
     public ResponseEntity<RestResponse<AppearanceConfig>> getClientAppearance() {
         return response(service.getClientAppearance(), "Lấy giao diện Client thành công");
+    }
+
+    @GetMapping(value = "/client/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter clientAppearanceEvents() {
+        return clientAppearanceEventService.subscribe();
     }
 
     @PutMapping("/client")
@@ -33,7 +42,9 @@ public class AppearanceSettingsController {
     public ResponseEntity<RestResponse<AppearanceConfig>> updateClientAppearance(
             @Valid @RequestBody AppearanceConfig config) {
         Long userId = currentUserId();
-        return response(service.updateClientAppearance(config, userId), "Đã cập nhật giao diện Client");
+        AppearanceConfig updated = service.updateClientAppearance(config, userId);
+        clientAppearanceEventService.notifyAppearanceUpdated();
+        return response(updated, "Đã cập nhật giao diện Client");
     }
 
     @GetMapping("/admin/me")

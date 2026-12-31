@@ -22,7 +22,8 @@ public class SessionEventService {
 
     private static final long NO_TIMEOUT = 0L;
     private static final String LOCKED_MESSAGE = "Tài khoản của bạn đã bị khóa. Vui lòng liên hệ quản trị viên.";
-    private static final String PASSWORD_RESET_MESSAGE = "Mật khẩu của bạn đã được đặt lại. Vui lòng đăng nhập lại.";
+    private static final String PASSWORD_RESET_MESSAGE = "Mật khẩu tài khoản của bạn đã được đặt lại. Vui lòng đăng nhập lại.";
+    private static final String PERMISSIONS_UPDATED_MESSAGE = "Phân quyền tài khoản của bạn vừa được cập nhật. Đang tải lại trang...";
     private final ConcurrentMap<Long, CopyOnWriteArrayList<SseEmitter>> emittersByUser = new ConcurrentHashMap<>();
     private final UserRepository userRepository;
 
@@ -55,6 +56,25 @@ public class SessionEventService {
 
     public void notifyPasswordReset(long userId) {
         notifyAndDisconnect(userId, "password_reset", PASSWORD_RESET_MESSAGE);
+    }
+
+    public void notifyPermissionsUpdated(List<Long> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return;
+        }
+        for (Long userId : userIds) {
+            if (userId == null) {
+                continue;
+            }
+            List<SseEmitter> emitters = emittersByUser.get(userId);
+            if (emitters == null || emitters.isEmpty()) {
+                continue;
+            }
+            Map<String, Object> payload = Map.of(
+                    "message", PERMISSIONS_UPDATED_MESSAGE,
+                    "userId", userId);
+            emitters.forEach(emitter -> sendEvent(userId, emitter, "permissions_updated", payload));
+        }
     }
 
     private void notifyAndDisconnect(long userId, String eventName, String message) {

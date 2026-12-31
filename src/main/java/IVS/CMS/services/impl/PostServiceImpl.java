@@ -9,6 +9,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import IVS.CMS.config.PaginationConfig;
+import IVS.CMS.domain.PageQuery;
 import IVS.CMS.domain.PostCategory;
 import IVS.CMS.domain.Post;
 import IVS.CMS.domain.PostReview;
@@ -47,6 +49,7 @@ public class PostServiceImpl implements PostService {
     private final PostMapper postMapper;
     private final ApplicationEventPublisher eventPublisher;
     private final PermissionService permissionService;
+    private final PaginationConfig paginationConfig;
 
     @Override
     @Transactional
@@ -109,9 +112,10 @@ public class PostServiceImpl implements PostService {
 
         if (currentPost.getStatus() != PostStatusEnum.DRAFT
                 && currentPost.getStatus() != PostStatusEnum.REJECTED
-                && currentPost.getStatus() != PostStatusEnum.UNPUBLISHED) {
+                && currentPost.getStatus() != PostStatusEnum.UNPUBLISHED
+                && currentPost.getStatus() != PostStatusEnum.APPROVED) {
             throw new BadRequestException(
-                    "Chỉ bài viết ở trạng thái DRAFT, REJECTED hoặc UNPUBLISHED mới được chỉnh sửa.");
+                    "Chỉ bài viết ở trạng thái DRAFT, REJECTED, UNPUBLISHED hoặc APPROVED mới được chỉnh sửa.");
         }
 
         if (this.postRepository.existsBySlugForUpdate(id, req.getSlug())) {
@@ -147,15 +151,28 @@ public class PostServiceImpl implements PostService {
         currentPost.setOgImageId(tempPost.getOgImageId());
         currentPost.setFeaturedMediaId(tempPost.getFeaturedMediaId());
 
+        boolean movedApprovedToPending = currentPost.getStatus() == PostStatusEnum.APPROVED;
         if (currentPost.getStatus() == PostStatusEnum.REJECTED
                 || currentPost.getStatus() == PostStatusEnum.UNPUBLISHED) {
             currentPost.setStatus(PostStatusEnum.DRAFT);
+        } else if (movedApprovedToPending) {
+            currentPost.setStatus(PostStatusEnum.PENDING);
         }
 
         currentPost.setUpdatedAt(LocalDateTime.now());
-        currentPost.setUpdatedBy(SecurityService.getCurrentUserId().orElse(null));
+        Long editorUserId = SecurityService.getCurrentUserId().orElse(null);
+        currentPost.setUpdatedBy(editorUserId);
 
         Post updatedPost = this.postRepository.save(currentPost);
+
+        if (movedApprovedToPending) {
+            PostReview pendingReview = new PostReview();
+            pendingReview.setPostId(updatedPost.getPostId());
+            pendingReview.setReviewerId(editorUserId != null ? editorUserId : updatedPost.getCreatedBy());
+            pendingReview.setAction(PostReviewActionEnum.PENDING);
+            pendingReview.setCreatedAt(LocalDateTime.now());
+            this.postReviewRepository.save(pendingReview);
+        }
 
         this.postRepository.removeAllTagsFromPost(id);
         this.postRepository.addTagsToPost(id, req.getTagIds());
@@ -207,23 +224,17 @@ public class PostServiceImpl implements PostService {
 
     @Override
     public ResultPaginationDTO getAllPosts(ReqPostFilterDTO filter, int page, int pageSize) {
-        if (page < 1)
-            page = 1;
-        if (pageSize < 1)
-            pageSize = 10;
-        if (pageSize > 100)
-            pageSize = 100;
+        PageQuery pagination = PageQuery.of(page, pageSize, this.paginationConfig);
 
         long total = this.postRepository.count(filter);
-        int pages = (int) Math.ceil((double) total / pageSize);
-        long offsetLong = (long) (page - 1) * pageSize;
-        int offset = offsetLong > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) offsetLong;
+        int pages = pagination.totalPages(total);
+        int offset = pagination.offset();
 
-        List<ResPostListDTO> listPostRes = this.postRepository.findAll(filter, pageSize, offset);
+        List<ResPostListDTO> listPostRes = this.postRepository.findAll(filter, pagination.size(), offset);
 
         ResultPaginationDTO.Meta meta = new ResultPaginationDTO.Meta();
-        meta.setPage(page);
-        meta.setPageSize(pageSize);
+        meta.setPage(pagination.page());
+        meta.setPageSize(pagination.size());
         meta.setPages(pages);
         meta.setTotal(total);
 
