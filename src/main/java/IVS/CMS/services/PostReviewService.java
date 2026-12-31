@@ -7,7 +7,7 @@ import IVS.CMS.services.dto.response.ResPostReviewDTO;
 import java.util.List;
 
 public interface PostReviewService {
-    PostReview reviewPost(long postId, ReqPostReviewDTO req);
+    List<PostReview> reviewPosts(ReqPostReviewDTO req);
 
     List<ResPostReviewDTO> getReviewsByPostId(long postId);
 }

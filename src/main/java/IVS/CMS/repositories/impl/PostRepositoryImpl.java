@@ -62,7 +62,7 @@ public class PostRepositoryImpl implements PostRepository {
             WHERE post_id = :postId
             """;
 
-    private static final String UPDATE_STATUS_SQL = """
+    private static final String UPDATE_STATUS_BY_IDS_SQL = """
             UPDATE posts
             SET status = LOWER(:status),
                 withdraw_reason = CASE
@@ -74,7 +74,7 @@ public class PostRepositoryImpl implements PostRepository {
                                 WHEN UPPER(:status) = 'PUBLISHED' AND published_at IS NULL THEN :now
                                 ELSE published_at
                                 END
-            WHERE post_id = :id
+            WHERE post_id IN (:ids)
             """;
 
     private static final String REVIEW_CTE_SQL = """
@@ -151,6 +151,16 @@ public class PostRepositoryImpl implements PostRepository {
         String sql = "SELECT * FROM posts WHERE post_id = :id";
         MapSqlParameterSource params = new MapSqlParameterSource("id", id);
         return jdbcTemplate.query(sql, params, mapperDb).stream().findFirst();
+    }
+
+    @Override
+    public List<Post> findByIds(List<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        String sql = "SELECT * FROM posts WHERE post_id IN (:ids)";
+        MapSqlParameterSource params = new MapSqlParameterSource("ids", ids);
+        return jdbcTemplate.query(sql, params, mapperDb);
     }
 
     private String buildFilterCondition(ReqPostFilterDTO filter, MapSqlParameterSource params) {
@@ -256,13 +266,16 @@ public class PostRepositoryImpl implements PostRepository {
     }
 
     @Override
-    public void updateStatus(long id, String status, String withdrawReason) {
+    public int updateStatusByIds(List<Long> ids, String status, String withdrawReason) {
+        if (ids == null || ids.isEmpty()) {
+            return 0;
+        }
         MapSqlParameterSource params = new MapSqlParameterSource()
-                .addValue("id", id)
+                .addValue("ids", ids)
                 .addValue("status", status)
                 .addValue("withdrawReason", withdrawReason)
                 .addValue("now", java.time.LocalDateTime.now());
-        jdbcTemplate.update(UPDATE_STATUS_SQL, params);
+        return jdbcTemplate.update(UPDATE_STATUS_BY_IDS_SQL, params);
     }
 
     @Override

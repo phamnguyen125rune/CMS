@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import IVS.CMS.services.dto.request.ReqIdsDTO;
 import IVS.CMS.services.dto.request.ReqPostAllowCommentsDTO;
 import IVS.CMS.services.dto.request.ReqPostCreateDTO;
 import IVS.CMS.services.dto.request.ReqPostFilterDTO;
@@ -59,19 +60,17 @@ public class PostController {
         return ResponseEntity.ok(this.postService.getAllPosts(filter, page, pageSize));
     }
 
-    @DeleteMapping("/{id}")
+    @DeleteMapping
     @PreAuthorize("@permissionService.hasPermission('post', 'DELETE')")
-    public ResponseEntity<Void> deletePost(@PathVariable("id") long id) {
-        this.postService.deletePost(id);
+    public ResponseEntity<Void> deletePosts(@Valid @RequestBody ReqIdsDTO req) {
+        this.postService.deletePosts(req.getIds());
         return ResponseEntity.ok().build();
     }
 
-    @PutMapping("/{id}/status")
+    @PutMapping("/status")
     @PreAuthorize("@permissionService.hasPermission('post', 'UPDATE')")
-    public ResponseEntity<Void> changeStatus(
-            @PathVariable("id") long id,
-            @RequestBody ReqPostStatusDTO req) {
-        this.postService.changeStatus(id, req);
+    public ResponseEntity<Void> changeStatuses(@Valid @RequestBody ReqPostStatusDTO req) {
+        this.postService.changeStatuses(req);
         return ResponseEntity.ok().build();
     }
 
