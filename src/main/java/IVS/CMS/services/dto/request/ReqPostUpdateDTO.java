@@ -1,6 +1,5 @@
 package IVS.CMS.services.dto.request;
 
-import IVS.CMS.domain.constants.PostStatusEnum;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;

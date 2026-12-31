@@ -1,8 +1,5 @@
 package IVS.CMS.audit.utils;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -152,16 +149,16 @@ public class AuditDataSanitizer {
     private String createHashFingerprint(String rawText) {
         return "[PROTECTED]";
         // try {
-        //     MessageDigest digest = MessageDigest.getInstance("SHA-256");
-        //     byte[] hash = digest.digest(rawText.getBytes(StandardCharsets.UTF_8));
-        //     StringBuilder hexString = new StringBuilder("[FING: ");
-        //     for (int i = 0; i < 4; i++) {
-        //         hexString.append(String.format("%02x", hash[i]));
-        //     }
-        //     hexString.append("]");
-        //     return hexString.toString();
+        // MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        // byte[] hash = digest.digest(rawText.getBytes(StandardCharsets.UTF_8));
+        // StringBuilder hexString = new StringBuilder("[FING: ");
+        // for (int i = 0; i < 4; i++) {
+        // hexString.append(String.format("%02x", hash[i]));
+        // }
+        // hexString.append("]");
+        // return hexString.toString();
         // } catch (NoSuchAlgorithmException e) {
-        //     return "[PROTECTED]";
+        // return "[PROTECTED]";
         // }
     }
 }
