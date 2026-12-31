@@ -96,6 +96,7 @@ public class SecurityConfiguration {
                                                                                 "/api/v1/collaborator/*",
                                                                                 "/api/v1/collaborator-settings",
                                                                                 "/api/v1/appearance/client",
+                                                                                "/api/v1/appearance/client/events",
                                                                                 "/api/v1/form-categories/**",
                                                                                 "/api/v1/job-application-categories/**",
                                                                                 "/api/v1/legal-pages/**",

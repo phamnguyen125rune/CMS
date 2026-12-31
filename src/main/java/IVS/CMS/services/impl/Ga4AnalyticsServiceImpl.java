@@ -32,6 +32,8 @@ import com.google.analytics.data.v1beta.RunRealtimeReportResponse;
 import com.google.api.gax.core.FixedCredentialsProvider;
 import com.google.auth.oauth2.GoogleCredentials;
 
+import IVS.CMS.config.PaginationConfig;
+import IVS.CMS.domain.PageQuery;
 import IVS.CMS.domain.Post;
 import IVS.CMS.domain.constants.PostStatusEnum;
 import IVS.CMS.repositories.PostRepository;
@@ -54,6 +56,7 @@ public class Ga4AnalyticsServiceImpl implements Ga4AnalyticsService {
 
     private final ResourceLoader resourceLoader;
     private final PostRepository postRepository;
+    private final PaginationConfig paginationConfig;
     private final org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
     private final Map<String, CacheEntry> cache = new ConcurrentHashMap<>();
@@ -232,21 +235,20 @@ public class Ga4AnalyticsServiceImpl implements Ga4AnalyticsService {
             return asc ? cmp : -cmp;
         });
 
-        int safePage = Math.max(1, page);
-        int safeSize = Math.max(1, Math.min(size, 100));
+        PageQuery pagination = PageQuery.of(page, size, this.paginationConfig);
         int totalElements = rows.size();
-        int totalPages = (int) Math.ceil((double) totalElements / safeSize);
-        int fromIdx = (safePage - 1) * safeSize;
+        int totalPages = pagination.totalPages(totalElements);
+        int fromIdx = pagination.offset();
         List<Map<String, Object>> pageItems = fromIdx >= totalElements
                 ? List.of()
-                : rows.subList(fromIdx, Math.min(fromIdx + safeSize, totalElements));
+                : rows.subList(fromIdx, Math.min(fromIdx + pagination.size(), totalElements));
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("items", pageItems);
         result.put("totalElements", totalElements);
         result.put("totalPages", totalPages);
-        result.put("page", safePage);
-        result.put("size", safeSize);
+        result.put("page", pagination.page());
+        result.put("size", pagination.size());
         return result;
     }
 

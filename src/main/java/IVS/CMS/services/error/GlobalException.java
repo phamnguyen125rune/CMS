@@ -211,6 +211,9 @@ public class GlobalException {
 
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<RestResponse<Object>> handleDataIntegrityViolationException(DataIntegrityViolationException ex, HttpServletRequest request) {
+        log.warn("Data integrity violation at {}: {}",
+                request != null ? request.getRequestURI() : "UNKNOWN",
+                ex.getMostSpecificCause() != null ? ex.getMostSpecificCause().getMessage() : ex.getMessage());
         publishErrorAuditLog(request, "DATA_INTEGRITY_VIOLATION", "Vi phạm ràng buộc dữ liệu hoặc trùng lặp khóa", HttpStatus.CONFLICT.value());
 
         RestResponse<Object> res = new RestResponse<>();

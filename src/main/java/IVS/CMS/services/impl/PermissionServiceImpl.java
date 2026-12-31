@@ -11,10 +11,13 @@ import org.springframework.transaction.annotation.Transactional;
 import IVS.CMS.audit.events.AuditLogEvent;
 import IVS.CMS.domain.Permission;
 import IVS.CMS.domain.Role;
+import IVS.CMS.domain.User;
 import IVS.CMS.repositories.PermissionRepository;
 import IVS.CMS.repositories.RoleRepository;
+import IVS.CMS.repositories.UserRepository;
 import IVS.CMS.security.SecurityService;
 import IVS.CMS.services.PermissionService;
+import IVS.CMS.services.SessionEventService;
 import IVS.CMS.services.dto.request.role.PermissionDTO;
 import IVS.CMS.services.dto.request.role.PermissionLinkDTO;
 import IVS.CMS.services.dto.request.role.ReqPermissionApiLinkDTO;
@@ -30,6 +33,8 @@ public class PermissionServiceImpl implements PermissionService {
     private final PermissionRepository permissionRepository;
 
     private final RoleRepository roleRepository;
+    private final UserRepository userRepository;
+    private final SessionEventService sessionEventService;
     private final ApplicationEventPublisher eventPublisher;
 
     @Override
@@ -59,6 +64,7 @@ public class PermissionServiceImpl implements PermissionService {
             permissionIds.add(permission.getPermissionId());
         }
         int rows = permissionRepository.updateRolePermission(role,permissionIds);
+        notifyRoleUsersPermissionsUpdated(roleId);
         Long currentUserId = SecurityService.getCurrentUserId().orElse(null);
         eventPublisher.publishEvent(new AuditLogEvent(
                 currentUserId,
@@ -94,6 +100,7 @@ public class PermissionServiceImpl implements PermissionService {
             permissionIds.add(permission.getPermissionId());
         }
         int rows = permissionRepository.updateRolePermission(role,permissionIds);
+        notifyRoleUsersPermissionsUpdated(roleId);
         Long currentUserId = SecurityService.getCurrentUserId().orElse(null);
         eventPublisher.publishEvent(new AuditLogEvent(
                 currentUserId,
@@ -105,6 +112,14 @@ public class PermissionServiceImpl implements PermissionService {
                 200));
 
         return PermissionMessage(rows);
+    }
+
+    private void notifyRoleUsersPermissionsUpdated(long roleId) {
+        List<Long> affectedUserIds = userRepository.findByRoleId(roleId).stream()
+                .map(User::getUserId)
+                .filter(id -> id != null && id > 0)
+                .toList();
+        sessionEventService.notifyPermissionsUpdated(affectedUserIds);
     }
 
     private String PermissionMessage(int rows){

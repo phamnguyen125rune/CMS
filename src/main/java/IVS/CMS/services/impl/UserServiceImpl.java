@@ -15,6 +15,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.multipart.MultipartFile;
 
 import IVS.CMS.config.LoginSecurityConfig;
+import IVS.CMS.config.PaginationConfig;
+import IVS.CMS.domain.PageQuery;
 import IVS.CMS.domain.Role;
 import IVS.CMS.domain.User;
 import IVS.CMS.repositories.RefreshTokenRepository;
@@ -58,6 +60,7 @@ public class UserServiceImpl implements UserService {
     private final FileUploadService fileUploadService;
     private final org.springframework.context.ApplicationEventPublisher eventPublisher;
     private final LoginSecurityConfig loginSecurityConfig;
+    private final PaginationConfig paginationConfig;
     private final PasswordPolicyService passwordPolicyService;
 
     @Override
@@ -67,17 +70,27 @@ public class UserServiceImpl implements UserService {
         user.setRoleId(DEFAULT_USER_ROLE_ID);
         user.setEmail(normalizeEmail(user.getEmail()));
         user.setFullName(resolveStaffFullname(user.getFullName(), user.getEmail()));
+        user.setPhoneNumber(normalizeOptionalText(user.getPhoneNumber()));
 
         User existing = this.userRepository.findByEmailOrEmployeeCodeIncludeDeleted(user.getEmail());
         if (existing != null) {
             if (existing.getDeletedAt() == null) {
                 throw new BadRequestException("Email " + user.getEmail() + " đã tồn tại!");
             }
+            if (user.getPhoneNumber() != null
+                    && !user.getPhoneNumber().equals(existing.getPhoneNumber())
+                    && this.userRepository.existsByPhoneNumber(user.getPhoneNumber())) {
+                throw new BadRequestException("Số điện thoại " + user.getPhoneNumber() + " đã tồn tại!");
+            }
             restoreDeletedStaffUser(existing, user);
             existing = this.userRepository.save(existing);
             existing = this.userRepository.findById(existing.getUserId())
                     .orElse(existing);
             return this.userMapper.userToResCreateDTO(existing);
+        }
+
+        if (user.getPhoneNumber() != null && this.userRepository.existsByPhoneNumber(user.getPhoneNumber())) {
+            throw new BadRequestException("Số điện thoại " + user.getPhoneNumber() + " đã tồn tại!");
         }
 
         validateCreatableRole(user);
@@ -124,23 +137,20 @@ public class UserServiceImpl implements UserService {
     @Override
     @Transactional(readOnly = true)
     public ResultPaginationDTO findAll(int page, int pageSize) {
-        if (page < 1)
-            page = 1;
-        if (pageSize < 1)
-            pageSize = 10;
+        PageQuery pagination = PageQuery.of(page, pageSize, this.paginationConfig);
 
         long total = this.userRepository.count();
-        int pages = (int) Math.ceil((double) total / pageSize);
-        int offset = (page - 1) * pageSize;
+        int pages = pagination.totalPages(total);
+        int offset = pagination.offset();
 
-        List<User> users = this.userRepository.findAll(pageSize, offset);
+        List<User> users = this.userRepository.findAll(pagination.size(), offset);
         List<ResUserDTO> listUserRes = users.stream()
                 .map(userMapper::userToResUserDTO)
                 .collect(Collectors.toList());
 
         ResultPaginationDTO.Meta meta = new ResultPaginationDTO.Meta();
-        meta.setPage(page);
-        meta.setPageSize(pageSize);
+        meta.setPage(pagination.page());
+        meta.setPageSize(pagination.size());
         meta.setPages(pages);
         meta.setTotal(total);
 
@@ -562,6 +572,7 @@ public class UserServiceImpl implements UserService {
                 LocalDateTime.now());
         this.userRepository.clearLoginFailures(user.getUserId());
         this.refreshTokenRepository.deleteByUserId(user.getUserId());
+        this.sessionEventService.notifyPasswordReset(user.getUserId());
     }
 
     @Override
@@ -860,6 +871,14 @@ public class UserServiceImpl implements UserService {
         return email == null ? null : email.trim().toLowerCase();
     }
 
+    private String normalizeOptionalText(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
     private String resolveStaffFullname(String fullname, String email) {
         if (!isBlank(fullname)) {
             return fullname.trim();
@@ -894,7 +913,7 @@ public class UserServiceImpl implements UserService {
         try {
             int currentNum = Integer.parseInt(maxCode.substring(3));
             return String.format("EMP%04d", currentNum + 1);
-        } catch (ExceptionInInitializerError e) {
+        } catch (NumberFormatException e) {
             return "EMP0001";
         }
     }

@@ -5,7 +5,8 @@ import org.springframework.context.annotation.Configuration;
 
 /**
  * Cấu hình phân trang dùng chung (application.properties: cms.pagination.*).
- * Áp dụng tại PageQuery, Banner, FormDetail và AuditLog.
+ * Áp dụng tại PageQuery, Banner, FormDetail, AuditLog, Media, Project, Post,
+ * User, JobApplication và Ga4Analytics.
  */
 @Configuration
 @ConfigurationProperties(prefix = "cms.pagination")
