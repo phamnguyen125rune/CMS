@@ -6,6 +6,7 @@ import IVS.CMS.services.FormCategoryService;
 import IVS.CMS.services.dto.request.ReqCreateFormCategoryDTO;
 import IVS.CMS.services.dto.request.ReqUpdateFormCategoryDTO;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
@@ -47,8 +48,13 @@ public class FormCategoryServiceImpl implements FormCategoryService {
 
     @Override
     public void deleteCategory(Long id) {
-        // Lưu ý: Có thể bạn cần kiểm tra xem Category này đã có FormDetail nào sử dụng chưa trước khi xóa.
-        FormCategory category = getCategoryById(id);
-        repository.deleteById(category.getFormCategoryId());
+        deleteCategories(List.of(id));
+    }
+
+    @Override
+    @Transactional
+    public int deleteCategories(List<Long> ids) {
+        List<Long> distinctIds = ids.stream().distinct().toList();
+        return repository.deleteByIds(distinctIds);
     }
 }

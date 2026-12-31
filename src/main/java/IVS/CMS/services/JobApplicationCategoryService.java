@@ -10,4 +10,5 @@ public interface JobApplicationCategoryService {
     JobApplicationCategory getById(Long id);
     List<JobApplicationCategory> getAll();
     void delete(Long id);
+    int deleteMany(List<Long> ids);
 }

@@ -11,6 +11,7 @@ import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
@@ -30,4 +31,5 @@ public class JobApplicationCategoryRepositoryImpl implements JobApplicationCateg
     @Override public Optional<JobApplicationCategory> findById(Long id) { return jdbcTemplate.query("SELECT * FROM job_application_categories WHERE category_id=?",rowMapper,id).stream().findFirst(); }
     @Override public List<JobApplicationCategory> findAll() { return jdbcTemplate.query("SELECT * FROM job_application_categories ORDER BY created_at DESC",rowMapper); }
     @Override public void deleteById(Long id) { jdbcTemplate.update("DELETE FROM job_application_categories WHERE category_id=?",id); }
+    @Override public int deleteByIds(List<Long> ids) { String placeholders=String.join(",",Collections.nCopies(ids.size(),"?")); return jdbcTemplate.update("DELETE FROM job_application_categories WHERE category_id IN ("+placeholders+")",ids.toArray()); }
 }

@@ -10,4 +10,5 @@ public interface JobApplicationCategoryRepository {
     Optional<JobApplicationCategory> findById(Long id);
     List<JobApplicationCategory> findAll();
     void deleteById(Long id);
+    int deleteByIds(List<Long> ids);
 }

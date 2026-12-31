@@ -11,5 +11,7 @@ public interface FormDetailRepository {
     long count(String search, String status);
     void updateStatus(Long id, String status, String replyImageUrl);
     void deleteById(Long id);
+    int updateStatusByIds(List<Long> ids, String status);
+    int deleteByIds(List<Long> ids);
     boolean existsByGmailMessageId(String gmailMessageId);
 }

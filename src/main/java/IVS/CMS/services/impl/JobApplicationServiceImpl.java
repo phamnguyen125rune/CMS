@@ -9,6 +9,7 @@ import IVS.CMS.services.dto.response.PaginationResponseDTO;
 import IVS.CMS.services.dto.response.JobApplicationCvDTO;
 import IVS.CMS.services.error.BadRequestException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
@@ -87,5 +88,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     }
     @Override public PaginationResponseDTO getAll(String search,String status,String position,String fromDate,String toDate,int page,int size){int safeSize=Math.max(1,size);int safePage=Math.max(1,page);List<JobApplication> list=repository.findAll(search,status,position,fromDate,toDate,safePage,safeSize);long total=repository.count(search,status,position,fromDate,toDate);PaginationResponseDTO.Meta meta=new PaginationResponseDTO.Meta(safePage,safeSize,(int)Math.ceil((double)total/safeSize),total);PaginationResponseDTO r=new PaginationResponseDTO();r.setMeta(meta);r.setResult(list);return r;}
     @Override public JobApplication updateStatus(Long id,String status,String replyMessage){String s=status==null?"":status.toLowerCase();if(!List.of("new","read","replied").contains(s))throw new BadRequestException("Trạng thái không hợp lệ");repository.findById(id).orElseThrow(()->new RuntimeException("Không tìm thấy đơn ứng tuyển"));repository.updateStatus(id,s,replyMessage);return repository.findById(id).orElseThrow();}
-    @Override public void delete(Long id){repository.findById(id).orElseThrow(()->new RuntimeException("Không tìm thấy đơn ứng tuyển"));repository.deleteById(id);}
+    @Override public void delete(Long id){deleteMany(List.of(id));}
+    @Override @Transactional public int deleteMany(List<Long> ids){return repository.deleteByIds(ids.stream().distinct().toList());}
+    @Override @Transactional public int updateStatusMany(List<Long> ids,String status,String replyMessage){String normalized=status==null?"":status.trim().toLowerCase();if(!List.of("new","read","replied").contains(normalized))throw new BadRequestException("Trạng thái không hợp lệ");return repository.updateStatusByIds(ids.stream().distinct().toList(),normalized,replyMessage);}
 }

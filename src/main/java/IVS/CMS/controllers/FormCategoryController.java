@@ -4,6 +4,7 @@ import IVS.CMS.domain.FormCategory;
 import IVS.CMS.services.FormCategoryService;
 import IVS.CMS.services.dto.request.ReqCreateFormCategoryDTO;
 import IVS.CMS.services.dto.request.ReqUpdateFormCategoryDTO;
+import IVS.CMS.services.dto.request.ReqIdsDTO;
 import IVS.CMS.services.dto.response.RestResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -68,16 +69,18 @@ public class FormCategoryController {
         return ResponseEntity.ok(response);
     }
 
-    @DeleteMapping("/{id}")
+    @DeleteMapping
     @PreAuthorize("@permissionService.hasPermission('contact', 'DELETE')")
-    public ResponseEntity<RestResponse<Void>> deleteCategory(@PathVariable("id") Long id) {
-        RestResponse<Void> response = new RestResponse<>();
+    public ResponseEntity<RestResponse<Integer>> deleteCategories(@Valid @RequestBody ReqIdsDTO request) {
         try {
-            formCategoryService.deleteCategory(id);
+            int deleted = formCategoryService.deleteCategories(request.getIds());
+            RestResponse<Integer> response = new RestResponse<>();
             response.setStatusCode(HttpStatus.OK.value());
-            response.setMessage("Xóa danh mục biểu mẫu thành công");
+            response.setMessage("Đã xóa " + deleted + " danh mục đơn tư vấn.");
+            response.setData(deleted);
             return ResponseEntity.ok(response);
         } catch (org.springframework.dao.DataIntegrityViolationException e) {
+            RestResponse<Integer> response = new RestResponse<>();
             response.setStatusCode(HttpStatus.BAD_REQUEST.value());
             response.setError("Không thể xóa danh mục biểu mẫu");
             response.setMessage("Danh mục đang được sử dụng bởi biểu mẫu liên hệ");

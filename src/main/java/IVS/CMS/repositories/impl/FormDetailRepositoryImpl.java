@@ -15,6 +15,7 @@ import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -136,6 +137,29 @@ public class FormDetailRepositoryImpl implements FormDetailRepository {
     public void deleteById(Long id) {
         String sql = "DELETE FROM form_details WHERE form_id = ?";
         jdbcTemplate.update(sql, id);
+    }
+
+    @Override
+    public int updateStatusByIds(List<Long> ids, String status) {
+        String placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
+        String sql = "UPDATE form_details SET status = ?, " +
+                "replied_at = CASE WHEN ? = 'replied' THEN COALESCE(replied_at, ?) ELSE NULL END " +
+                "WHERE form_id IN (" + placeholders + ")";
+        List<Object> params = new ArrayList<>();
+        LocalDateTime now = LocalDateTime.now();
+        params.add(status);
+        params.add(status);
+        params.add(Timestamp.valueOf(now));
+        params.addAll(ids);
+        return jdbcTemplate.update(sql, params.toArray());
+    }
+
+    @Override
+    public int deleteByIds(List<Long> ids) {
+        String placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
+        return jdbcTemplate.update(
+                "DELETE FROM form_details WHERE form_id IN (" + placeholders + ")",
+                ids.toArray());
     }
 
     @Override
