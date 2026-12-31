@@ -206,8 +206,17 @@ public class UserRepositoryImpl implements UserRepository {
 
     @Override
     public String findMaxEmployeeCode() {
-        String sql = "SELECT MAX(employee_code) FROM users WHERE employee_code LIKE 'EMP%'";
-        return jdbcTemplate.queryForObject(sql, new MapSqlParameterSource(), String.class);
+        String sql = """
+                SELECT employee_code
+                FROM users
+                WHERE employee_code REGEXP '^EMP[0-9]+$'
+                ORDER BY CAST(SUBSTRING(employee_code, 4) AS UNSIGNED) DESC
+                LIMIT 1
+                """;
+        return jdbcTemplate.queryForList(sql, new MapSqlParameterSource(), String.class)
+                .stream()
+                .findFirst()
+                .orElse(null);
     }
 
     @Override

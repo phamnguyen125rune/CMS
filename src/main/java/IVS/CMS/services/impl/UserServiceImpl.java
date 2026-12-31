@@ -62,17 +62,27 @@ public class UserServiceImpl implements UserService {
         user.setRoleId(DEFAULT_USER_ROLE_ID);
         user.setEmail(normalizeEmail(user.getEmail()));
         user.setFullName(resolveStaffFullname(user.getFullName(), user.getEmail()));
+        user.setPhoneNumber(normalizeOptionalText(user.getPhoneNumber()));
 
         User existing = this.userRepository.findByEmailOrEmployeeCodeIncludeDeleted(user.getEmail());
         if (existing != null) {
             if (existing.getDeletedAt() == null) {
                 throw new BadRequestException("Email " + user.getEmail() + " đã tồn tại!");
             }
+            if (user.getPhoneNumber() != null
+                    && !user.getPhoneNumber().equals(existing.getPhoneNumber())
+                    && this.userRepository.existsByPhoneNumber(user.getPhoneNumber())) {
+                throw new BadRequestException("Số điện thoại " + user.getPhoneNumber() + " đã tồn tại!");
+            }
             restoreDeletedStaffUser(existing, user);
             existing = this.userRepository.save(existing);
             existing = this.userRepository.findById(existing.getUserId())
                     .orElse(existing);
             return this.userMapper.userToResCreateDTO(existing);
+        }
+
+        if (user.getPhoneNumber() != null && this.userRepository.existsByPhoneNumber(user.getPhoneNumber())) {
+            throw new BadRequestException("Số điện thoại " + user.getPhoneNumber() + " đã tồn tại!");
         }
 
         validateCreatableRole(user);
@@ -672,6 +682,14 @@ public class UserServiceImpl implements UserService {
         return email == null ? null : email.trim().toLowerCase();
     }
 
+    private String normalizeOptionalText(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
     private String resolveStaffFullname(String fullname, String email) {
         if (!isBlank(fullname)) {
             return fullname.trim();
@@ -706,7 +724,7 @@ public class UserServiceImpl implements UserService {
         try {
             int currentNum = Integer.parseInt(maxCode.substring(3));
             return String.format("EMP%04d", currentNum + 1);
-        } catch (ExceptionInInitializerError e) {
+        } catch (NumberFormatException e) {
             return "EMP0001";
         }
     }

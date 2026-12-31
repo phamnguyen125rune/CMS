@@ -2,9 +2,10 @@ package IVS.CMS.audit.events;
 
 import java.time.LocalDateTime;
 
-import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 
 import IVS.CMS.repositories.AuditLogRepository;
 import IVS.CMS.audit.utils.AuditDataSanitizer;
@@ -24,7 +25,7 @@ public class AuditLogEventListener {
     private final AuditDataSanitizer sanitizer;
 
     @Async
-    @EventListener
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onAuditLogEvent(AuditLogEvent event) {
         try {
             AuditLog logEntity = new AuditLog();
