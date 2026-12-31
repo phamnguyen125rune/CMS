@@ -244,32 +244,41 @@ public class PostServiceImpl implements PostService {
 
     @Override
     @Transactional
-    public void deletePost(long id) {
-        Post post = this.postRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Bài viết không tồn tại"));
-        if (post.getStatus() != PostStatusEnum.DRAFT
-                && post.getStatus() != PostStatusEnum.REJECTED
-                && post.getStatus() != PostStatusEnum.UNPUBLISHED) {
-            throw new BadRequestException(
-                    "Chỉ bài viết ở trạng thái DRAFT, REJECTED hoặc UNPUBLISHED mới được xóa.");
+    public void deletePosts(List<Long> ids) {
+        List<Long> uniqueIds = normalizeUniqueIds(ids);
+        List<Post> posts = loadPostsByIds(uniqueIds);
+
+        for (Post post : posts) {
+            if (post.getStatus() != PostStatusEnum.DRAFT
+                    && post.getStatus() != PostStatusEnum.REJECTED
+                    && post.getStatus() != PostStatusEnum.UNPUBLISHED) {
+                throw new BadRequestException(
+                        "Chỉ bài viết ở trạng thái DRAFT, REJECTED hoặc UNPUBLISHED mới được xóa.");
+            }
         }
-        this.postRepository.updateStatus(post.getPostId(), PostStatusEnum.DELETED.name(), null);
+
+        int affectedRows = this.postRepository.updateStatusByIds(uniqueIds, PostStatusEnum.DELETED.name(), null);
+        if (affectedRows != uniqueIds.size()) {
+            throw new BadRequestException("Không thể xóa một hoặc nhiều bài viết đã chọn.");
+        }
 
         Long currentUserId = SecurityService.getCurrentUserId().orElse(null);
-        this.eventPublisher.publishEvent(new AuditLogEvent(
-                currentUserId,
-                "POST",
-                id,
-                "DELETE",
-                java.util.Map.of("postId", id, "title", post.getTitle() != null ? post.getTitle() : ""),
-                java.util.Map.of("postId", id, "message", "Xóa bài viết thành công"),
-                200
-        ));
+        for (Post post : posts) {
+            this.eventPublisher.publishEvent(new AuditLogEvent(
+                    currentUserId,
+                    "POST",
+                    post.getPostId(),
+                    "DELETE",
+                    java.util.Map.of("postId", post.getPostId(), "title", post.getTitle() != null ? post.getTitle() : ""),
+                    java.util.Map.of("postId", post.getPostId(), "message", "Xóa bài viết thành công"),
+                    200
+            ));
+        }
     }
 
     @Override
     @Transactional
-    public void changeStatus(long id, ReqPostStatusDTO req) {
+    public void changeStatuses(ReqPostStatusDTO req) {
         String status = req != null ? req.getStatus() : null;
         String withdrawReason = req != null ? req.getWithdrawReason() : null;
 
@@ -280,72 +289,107 @@ public class PostServiceImpl implements PostService {
             throw new BadRequestException("Trạng thái bài viết không hợp lệ.");
         }
 
-        Post post = this.postRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Bài viết không tồn tại"));
+        List<Long> uniqueIds = normalizeUniqueIds(req != null ? req.getIds() : null);
+        List<Post> posts = loadPostsByIds(uniqueIds);
 
-        PostStatusEnum oldStatus = post.getStatus();
-        if (newStatus == PostStatusEnum.PENDING) {
-            if (oldStatus != PostStatusEnum.DRAFT
-                    && oldStatus != PostStatusEnum.REJECTED
-                    && oldStatus != PostStatusEnum.UNPUBLISHED) {
-                throw new BadRequestException(
-                        "Chỉ bài viết ở trạng thái DRAFT, REJECTED hoặc UNPUBLISHED mới được gửi duyệt.");
-            }
-            PostReview pendingReview = new PostReview();
-            pendingReview.setPostId(id);
-            pendingReview.setReviewerId(SecurityService.getCurrentUserId().orElse(null));
-            pendingReview.setAction(PostReviewActionEnum.PENDING);
-            pendingReview.setCreatedAt(LocalDateTime.now());
-            this.postReviewRepository.save(pendingReview);
+        if (newStatus == PostStatusEnum.PUBLISHED || newStatus == PostStatusEnum.UNPUBLISHED) {
+            requirePublishingPermission();
         } else if (newStatus == PostStatusEnum.DRAFT) {
-            if (oldStatus != PostStatusEnum.PENDING && oldStatus != PostStatusEnum.APPROVED) {
-                throw new BadRequestException("Chỉ bài viết đang chờ duyệt hoặc đã duyệt mới có thể rút về DRAFT.");
-            }
             if (withdrawReason == null || withdrawReason.trim().isEmpty()) {
                 throw new BadRequestException("Lý do rút bài viết không được để trống.");
             }
             withdrawReason = withdrawReason.trim();
-        } else if (newStatus == PostStatusEnum.PUBLISHED) {
-            requirePublishingPermission();
-            if (oldStatus != PostStatusEnum.APPROVED) {
-                throw new BadRequestException("Chỉ bài viết đã được duyệt mới được xuất bản.");
-            }
-        } else if (newStatus == PostStatusEnum.UNPUBLISHED) {
-            requirePublishingPermission();
-            if (oldStatus != PostStatusEnum.PUBLISHED) {
-                throw new BadRequestException("Chỉ bài viết đang xuất bản mới được ngừng xuất bản.");
-            }
-        } else {
+        } else if (newStatus != PostStatusEnum.PENDING) {
             throw new BadRequestException(
                     "Chỉ được chuyển bài viết sang DRAFT, PENDING, PUBLISHED hoặc UNPUBLISHED qua API này.");
         }
 
-        Long updatedBy = SecurityService.getCurrentUserId().orElse(null);
-        String effectiveWithdrawReason = (newStatus == PostStatusEnum.DRAFT
-                && (oldStatus == PostStatusEnum.PENDING || oldStatus == PostStatusEnum.APPROVED))
-                ? withdrawReason
-                : null;
-        this.postRepository.updateStatus(post.getPostId(), newStatus.name(), effectiveWithdrawReason);
-        post.setStatus(newStatus);
-        if (effectiveWithdrawReason != null) {
-            post.setWithdrawReason(effectiveWithdrawReason);
+        for (Post post : posts) {
+            PostStatusEnum oldStatus = post.getStatus();
+            if (newStatus == PostStatusEnum.PENDING) {
+                if (oldStatus != PostStatusEnum.DRAFT
+                        && oldStatus != PostStatusEnum.REJECTED
+                        && oldStatus != PostStatusEnum.UNPUBLISHED) {
+                    throw new BadRequestException(
+                            "Chỉ bài viết ở trạng thái DRAFT, REJECTED hoặc UNPUBLISHED mới được gửi duyệt.");
+                }
+            } else if (newStatus == PostStatusEnum.DRAFT) {
+                if (oldStatus != PostStatusEnum.PENDING && oldStatus != PostStatusEnum.APPROVED) {
+                    throw new BadRequestException("Chỉ bài viết đang chờ duyệt hoặc đã duyệt mới có thể rút về DRAFT.");
+                }
+            } else if (newStatus == PostStatusEnum.PUBLISHED) {
+                if (oldStatus != PostStatusEnum.APPROVED) {
+                    throw new BadRequestException("Chỉ bài viết đã được duyệt mới được xuất bản.");
+                }
+            } else if (newStatus == PostStatusEnum.UNPUBLISHED) {
+                if (oldStatus != PostStatusEnum.PUBLISHED) {
+                    throw new BadRequestException("Chỉ bài viết đang xuất bản mới được ngừng xuất bản.");
+                }
+            }
         }
 
-        this.eventPublisher.publishEvent(new AuditLogEvent(
-                updatedBy,
-                "POST",
-                id,
-                "UPDATE_STATUS",
-                java.util.Map.of("status", status),
-                java.util.Map.of(
-                        "postId", id,
-                        "oldStatus", oldStatus != null ? oldStatus.name() : "N/A",
-                        "newStatus", newStatus.name(),
-                        "withdrawReason", effectiveWithdrawReason != null ? effectiveWithdrawReason : "",
-                        "message", "Cập nhật trạng thái bài viết thành công"
-                ),
-                200
-        ));
+        Long updatedBy = SecurityService.getCurrentUserId().orElse(null);
+        String effectiveWithdrawReason = newStatus == PostStatusEnum.DRAFT ? withdrawReason : null;
+        int affectedRows = this.postRepository.updateStatusByIds(uniqueIds, newStatus.name(), effectiveWithdrawReason);
+        if (affectedRows != uniqueIds.size()) {
+            throw new BadRequestException("Không thể cập nhật trạng thái một hoặc nhiều bài viết đã chọn.");
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        if (newStatus == PostStatusEnum.PENDING) {
+            List<PostReview> pendingReviews = posts.stream().map(post -> {
+                PostReview pendingReview = new PostReview();
+                pendingReview.setPostId(post.getPostId());
+                pendingReview.setReviewerId(updatedBy);
+                pendingReview.setAction(PostReviewActionEnum.PENDING);
+                pendingReview.setCreatedAt(now);
+                return pendingReview;
+            }).toList();
+            this.postReviewRepository.saveAll(pendingReviews);
+        }
+        for (Post post : posts) {
+            PostStatusEnum oldStatus = post.getStatus();
+            this.eventPublisher.publishEvent(new AuditLogEvent(
+                    updatedBy,
+                    "POST",
+                    post.getPostId(),
+                    "UPDATE_STATUS",
+                    java.util.Map.of("status", status),
+                    java.util.Map.of(
+                            "postId", post.getPostId(),
+                            "oldStatus", oldStatus != null ? oldStatus.name() : "N/A",
+                            "newStatus", newStatus.name(),
+                            "withdrawReason", effectiveWithdrawReason != null ? effectiveWithdrawReason : "",
+                            "message", "Cập nhật trạng thái bài viết thành công"
+                    ),
+                    200
+            ));
+        }
+    }
+
+    private List<Long> normalizeUniqueIds(List<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            throw new BadRequestException("Danh sách ID bài viết không được để trống.");
+        }
+        List<Long> uniqueIds = ids.stream()
+                .filter(id -> id != null && id > 0)
+                .distinct()
+                .toList();
+        if (uniqueIds.isEmpty()) {
+            throw new BadRequestException("Danh sách ID bài viết không hợp lệ.");
+        }
+        if (uniqueIds.size() > 100) {
+            throw new BadRequestException("Chỉ được thao tác tối đa 100 bài viết mỗi lần.");
+        }
+        return uniqueIds;
+    }
+
+    private List<Post> loadPostsByIds(List<Long> uniqueIds) {
+        List<Post> posts = this.postRepository.findByIds(uniqueIds);
+        if (posts.size() != uniqueIds.size()) {
+            throw new ResourceNotFoundException("Không tìm thấy một hoặc nhiều bài viết đã chọn.");
+        }
+        return posts;
     }
 
     @Override

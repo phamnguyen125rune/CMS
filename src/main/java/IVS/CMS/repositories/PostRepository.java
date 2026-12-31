@@ -13,6 +13,8 @@ public interface PostRepository {
 
     Optional<Post> findById(long id);
 
+    List<Post> findByIds(List<Long> ids);
+
     List<ResPostListDTO> findAll(ReqPostFilterDTO filter, int limit, int offset);
 
     long count(ReqPostFilterDTO filter);
@@ -23,7 +25,7 @@ public interface PostRepository {
 
     boolean existsBySlugForUpdate(long id, String slug);
 
-    void updateStatus(long id, String status, String withdrawReason);
+    int updateStatusByIds(List<Long> ids, String status, String withdrawReason);
 
     void addTagsToPost(long postId, List<Long> tagIds);
 

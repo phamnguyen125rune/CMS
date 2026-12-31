@@ -18,9 +18,9 @@ public interface PostService {
 
     ResultPaginationDTO getPublicPosts(ReqPostFilterDTO filter, int page, int pageSize);
 
-    void deletePost(long id);
+    void deletePosts(java.util.List<Long> ids);
 
-    void changeStatus(long id, ReqPostStatusDTO req);
+    void changeStatuses(ReqPostStatusDTO req);
 
     void updateAllowComments(long id, boolean allowComments);
 

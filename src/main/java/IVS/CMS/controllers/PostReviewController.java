@@ -14,22 +14,20 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 
 @RestController
-@RequestMapping("/api/v1/posts/{postId}/reviews")
+@RequestMapping("/api/v1/posts")
 @RequiredArgsConstructor
 public class PostReviewController {
 
     private final PostReviewService postReviewService;
 
-    @PostMapping
+    @PostMapping("/reviews")
     @PreAuthorize("@permissionService.hasPermission('post-review', 'VIEW') and @permissionService.hasPermission('post-review', 'CREATE')")
-    public ResponseEntity<PostReview> reviewPost(
-            @PathVariable("postId") long postId,
-            @Valid @RequestBody ReqPostReviewDTO req) {
+    public ResponseEntity<List<PostReview>> reviewPosts(@Valid @RequestBody ReqPostReviewDTO req) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(this.postReviewService.reviewPost(postId, req));
+                .body(this.postReviewService.reviewPosts(req));
     }
 
-    @GetMapping
+    @GetMapping("/{postId}/reviews")
     @PreAuthorize("@permissionService.hasPermission('post-review', 'VIEW')")
     public ResponseEntity<List<ResPostReviewDTO>> getPostReviews(@PathVariable("postId") long postId) {
         return ResponseEntity.ok(this.postReviewService.getReviewsByPostId(postId));

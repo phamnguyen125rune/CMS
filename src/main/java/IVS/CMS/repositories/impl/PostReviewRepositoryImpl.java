@@ -18,6 +18,11 @@ import IVS.CMS.repositories.rowMapper.PostReviewRowMapper;
 @Repository
 public class PostReviewRepositoryImpl implements PostReviewRepository {
 
+    private static final String INSERT_SQL = """
+                INSERT INTO post_reviews (post_id, reviewer_id, action, comment, created_at, updated_at, updated_by)
+                VALUES (:postId, :reviewerId, :action, :comment, :createdAt, :updatedAt, :updatedBy)
+            """;
+
     private final NamedParameterJdbcTemplate jdbcTemplate;
     private final PostReviewRowMapper mapperDb;
 
@@ -28,16 +33,24 @@ public class PostReviewRepositoryImpl implements PostReviewRepository {
 
     @Override
     public PostReview save(PostReview postReview) {
-        String sql = """
-                    INSERT INTO post_reviews (post_id, reviewer_id, action, comment, created_at, updated_at, updated_by)
-                    VALUES (:postId, :reviewerId, :action, :comment, :createdAt, :updatedAt, :updatedBy)
-                """;
         KeyHolder keyHolder = new GeneratedKeyHolder();
-        jdbcTemplate.update(sql, mapperDb.toParams(postReview), keyHolder, new String[] { "review_id" });
+        jdbcTemplate.update(INSERT_SQL, mapperDb.toParams(postReview), keyHolder, new String[] { "review_id" });
         if (keyHolder.getKey() != null) {
             postReview.setReviewId(keyHolder.getKey().longValue());
         }
         return postReview;
+    }
+
+    @Override
+    public List<PostReview> saveAll(List<PostReview> postReviews) {
+        if (postReviews == null || postReviews.isEmpty()) {
+            return List.of();
+        }
+        MapSqlParameterSource[] batchParams = postReviews.stream()
+                .map(mapperDb::toParams)
+                .toArray(MapSqlParameterSource[]::new);
+        jdbcTemplate.batchUpdate(INSERT_SQL, batchParams);
+        return postReviews;
     }
 
     @Override
